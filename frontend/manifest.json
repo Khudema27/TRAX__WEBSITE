@@ -9,7 +9,7 @@
     "orientation": "any",
     "icons": [
         {
-            "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23064e3b'/%3E%3Cpath fill='%2310b981' d='M50 20L20 37v26l30 17 30-17V37L50 20z' opacity='0.9'/%3E%3Ctext x='50' y='72' font-size='38' text-anchor='middle' fill='white'%3E📦%3C/text%3E%3C/svg%3E",
+            "src": "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20120%20120'%3E%3Crect%20width='120'%20height='120'%20rx='26'%20fill='%230b3d2a'/%3E%3Ccircle%20cx='58'%20cy='68'%20r='38'%20fill='%23e8f0f5'/%3E%3Cpath%20d='M30%2056c4-9%2020-14%2028-6%204%204-2%209-8%2010-6%202-6%2010-11%209-6-2-12-8-9-13z'%20fill='%230c2d4d'/%3E%3Cpath%20d='M60%2060c8-4%2020%200%2022%2010%202%2012-8%2024-16%2026-8-10-14-26-6-36z'%20fill='%230c2d4d'/%3E%3Cpath%20d='M6%2094C38%2070%2082%2058%20112%2036%2086%2062%2046%2088%206%2094z'%20fill='%232ebd5f'/%3E%3Cpath%20transform='translate%2888%204%29%20rotate%2850%2012%2012%29%20scale%281.6%29'%20d='M21%2016v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10%202.67%2010%203.5V9l-8%205v2l8-2.5V19l-2%201.5V22l3.5-1%203.5%201v-1.5L13%2019v-5.5l8%202.5z'%20fill='%237be39a'/%3E%3C/svg%3E",
             "sizes": "any",
             "type": "image/svg+xml"
         }

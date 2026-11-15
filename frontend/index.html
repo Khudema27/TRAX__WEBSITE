@@ -5,19 +5,91 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
     <title>TRAX | ROUTE 3 Logistics</title>
     <meta name="description" content="ROUTE3 Logistics: Next-gen logistics & real-time shipment tracking with immersive visuals and smart finance features.">
-    <meta name="theme-color" content="#102b46">
+    <meta name="theme-color" content="#0b3d2a">
+    <script>
+        // Logged-in visitors skip the welcome page entirely (no flash + fade),
+        // so refreshing from the dashboard is as quick as from the welcome page.
+        try { if (localStorage.getItem('authToken') && localStorage.getItem('currentUser')) document.documentElement.classList.add('has-session'); } catch (e) {}
+    </script>
     
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23102b46'/%3E%3Cpath fill='%2320a66a' d='M50 20L20 37v26l30 17 30-17V37L50 20z' opacity='0.9'/%3E%3Ctext x='50' y='72' font-size='38' text-anchor='middle' fill='white'%3E📦%3C/text%3E%3C/svg%3E">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20120%20120'%3E%3Crect%20width='120'%20height='120'%20rx='26'%20fill='%230b3d2a'/%3E%3Ccircle%20cx='58'%20cy='68'%20r='38'%20fill='%23e8f0f5'/%3E%3Cpath%20d='M30%2056c4-9%2020-14%2028-6%204%204-2%209-8%2010-6%202-6%2010-11%209-6-2-12-8-9-13z'%20fill='%230c2d4d'/%3E%3Cpath%20d='M60%2060c8-4%2020%200%2022%2010%202%2012-8%2024-16%2026-8-10-14-26-6-36z'%20fill='%230c2d4d'/%3E%3Cpath%20d='M6%2094C38%2070%2082%2058%20112%2036%2086%2062%2046%2088%206%2094z'%20fill='%232ebd5f'/%3E%3Cpath%20transform='translate%2888%204%29%20rotate%2850%2012%2012%29%20scale%281.6%29'%20d='M21%2016v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10%202.67%2010%203.5V9l-8%205v2l8-2.5V19l-2%201.5V22l3.5-1%203.5%201v-1.5L13%2019v-5.5l8%202.5z'%20fill='%237be39a'/%3E%3C/svg%3E">
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
     <link rel="preconnect" href="https://images.unsplash.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <!-- Fonts & icons load without blocking the first paint -->
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=JetBrains+Mono:wght@500;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&family=JetBrains+Mono:wght@500;600;700&display=swap"></noscript>
+    <link rel="preload" as="style" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" onload="this.onload=null;this.rel='stylesheet'">
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css"></noscript>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+<!-- Route 3 logo (emblem + wordmark), defined once and reused in header / dashboard / footer -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="r3-logo" viewBox="0 0 402.4 120">
+<defs>
+  <radialGradient id="r3Globe" cx="0.34" cy="0.28" r="0.85">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#e3edf4"/><stop offset="1" stop-color="#a9bdcd"/>
+  </radialGradient>
+  <radialGradient id="r3Shade" cx="0.42" cy="0.38" r="0.7">
+    <stop offset="0.55" stop-color="#0c2d4d" stop-opacity="0"/><stop offset="1" stop-color="#0c2d4d" stop-opacity="0.28"/>
+  </radialGradient>
+  <linearGradient id="r3Land" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#1a4f7e"/><stop offset="1" stop-color="#0a2744"/>
+  </linearGradient>
+  <linearGradient id="r3Green" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#0d7a3b"/><stop offset="0.55" stop-color="#25b153"/><stop offset="1" stop-color="#7be39a"/>
+  </linearGradient>
+  <linearGradient id="r3Navy" x1="0" y1="1" x2="1" y2="0">
+    <stop offset="0" stop-color="#0a2a47"/><stop offset="1" stop-color="#2f6595"/>
+  </linearGradient>
+  <radialGradient id="r3Flare" cx="0.5" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.4" stop-color="#9af0b6" stop-opacity="0.55"/><stop offset="1" stop-color="#25b153" stop-opacity="0"/>
+  </radialGradient>
+  <clipPath id="r3Clip"><circle cx="58" cy="68" r="40"/></clipPath>
+  <linearGradient id="r3Three" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0f8a40"/><stop offset="0.55" stop-color="#2ec45c"/><stop offset="1" stop-color="#7fe6a0"/></linearGradient>
+</defs>
+<circle cx="58" cy="68" r="40" fill="url(#r3Globe)"/>
+<g clip-path="url(#r3Clip)">
+  <g fill="none" stroke="#0c2d4d" stroke-opacity="0.10" stroke-width="0.7">
+    <ellipse cx="58" cy="68" rx="14" ry="40"/><ellipse cx="58" cy="68" rx="29" ry="40"/>
+    <path d="M18 68H98M22 50Q58 44 94 50M22 86Q58 92 94 86"/>
+  </g>
+  <path d="M90.3,84.2L90.2,85.2L89.3,87L87,91.3L86.2,91.9L85.8,91.8L86.1,90.4L86.9,89.1L87.2,87.6L87.6,86.9L88.5,86.3L89.2,85.3L89.9,84.2L90.1,83.5ZM38.5,44.5L38.2,45.1L38.8,45.6L38.4,46.6L37.9,47.1L37.6,46.8L37.9,46.3L36.4,45.8L36.8,45.3L37.3,45L38.6,44.1L39.1,44.1ZM59.1,43L58.7,43.6L59.5,43.5L59.1,44.5L59.5,44.5L60,45.2L60.3,45.3L60.7,46.2L61.2,46.3L61,46.9L61.2,47.2L60.9,47.5L60.3,47.5L59.1,47.9L58.1,47.9L58.7,47.3L58.3,46.8L58.8,46.6L58.6,45.9L59.2,46L59,45.3L58.5,45.2L58.4,44.6L58.2,44.9L57.9,44L58.4,43ZM82.7,49.1L83.1,49.4L83.5,50.6L84,51.3L84.8,51.4L85.3,51.3L85.6,50.9L84.9,49.7L84.2,49.3L83.9,48.7L84.4,48.4L83.6,47.9L83.5,48.2L83,47.7L82.6,47.7L81.7,47L82,46.9L81.7,46.5L82.1,46.3L81.5,45.4L80.9,45.5L80.6,46.2L80.5,46.8L80.6,47.5L81.3,47.9L81.5,48.3ZM94.9,52.6L94.9,52.6L94.6,51.8L94.6,52L94.9,52.6L95.2,53.6L95.5,54.5L95.7,55.2L96.2,57.4L96.3,57.7L96.4,58.5L96.5,59.1L96.9,60.4L97,61.1L97.2,62.2L97.4,64.3L97.2,63.9L96.8,62.6L96.5,61.8L96.2,60.7L95.8,60L95.1,58.1L94.5,56.8L94.3,57.6L93.8,57.1L93.8,56.8L93,56.3L92.4,55.6L91.5,56.8L90.2,57.2L89.6,56.5L89.2,57.2L88.8,57.2L87.8,56.9L86.7,55.7L86,56.2L86.9,57.5L87.7,57.9L88.2,58.6L88.4,58.2L88.9,59.4L89.6,58.9L89.7,57L90.1,57.9L90.7,58.4L91.2,58.3L91.8,58.9L91.8,60.4L91.7,60.5L91.9,61.4L91.7,62L91.5,63.1L90.7,64.3L90.7,64.8L89.9,65.9L89.7,66.6L88.5,67.6L88.3,68.1L87.7,68.4L87.1,67.1L86.8,65.8L85.6,64.3L84.4,63.3L84.1,62.5L83.7,61.8L83.1,61.6L82.8,61.1L81.2,59.4L81,59.5L80.9,58.6L80.7,59.9L80,59.3L81.1,60.8L82.3,62.1L82.4,62.7L83.2,63.2L84.1,65.4L84.6,65.7L85.3,66.9L86.4,67.6L87.6,68.6L87.4,69.2L88.2,69.8L89.2,69.1L90.9,67.4L91,68.4L90.7,71.3L90.5,72.4L89.7,74.4L88.3,76.8L87.5,78.3L86.9,79.1L86.3,80.7L86,81.9L86.3,82L86.1,83.1L86.5,84.3L86.2,86.6L85.3,88L84.2,88.8L82.6,90.5L82.4,90.9L82.6,91.6L82.3,92.5L81.9,93L80.8,93.7L79.9,95.3L78.1,96.9L76.9,97.9L75.5,98.6L73.9,98.9L72.2,99.6L71.6,99.3L71.7,98.8L72,98.3L71.4,97.1L70.9,96.5L70.8,94.9L70.8,94L70.4,93.5L70.1,92.5L69.6,92L69.6,91.3L70.5,89.2L71.1,88.4L71.2,87.7L70.8,86.8L71,86.4L70.3,84.3L68.6,82.6L68.2,82L68.7,80.5L68.9,79.1L68,78.1L66.2,78.6L65.1,77.3L62.9,77.6L60.8,78.5L59.4,78.2L58.1,78.4L56.9,78.8L55.9,78.4L53.2,76.4L53,75.6L52,74.2L50.8,73.2L50.8,72.2L50.2,71.4L51,70.5L51.3,69.1L51.3,67.7L50.8,67.1L50.9,66.5L51.7,65.2L52.3,64.7L52.7,63.5L53.9,62.3L54.5,62.3L55.8,61.1L55.7,60.2L56.4,58.8L57.5,58.2L58,57.1L58.8,57.4L60.2,57.5L62.2,56.5L64.8,56L66,56L66.5,55.7L67.2,56.2L67.5,57.3L67.2,57.7L67.8,58.3L70.3,58.7L70.6,59.3L72.6,59.8L73.1,59.2L72.8,58.7L73.2,58L74.3,57.8L74.5,58.1L76.3,58.1L77.7,58.3L78.1,57.8L78.9,57.6L79.9,57.7L80.1,57.4L80,55L79.8,54.2L78.9,53.8L78.8,54.2L78.1,54.5L77.1,54.4L76.8,54.8L75.8,54.7L74.8,53.8L74.8,53.3L74.4,53L74.7,52.3L75.4,52.2L75.4,51.6L76.2,51.5L76.9,50.7L77.6,50.5L79.1,50.8L79.8,50.5L80.1,50L79.7,49.3L77.1,48.4L77.3,47.6L77,47.5L77.2,46.9L76.3,47.7L76.4,48.3L77,48.3L76.3,49.2L76,48.9L75.5,48.8L75.8,48.4L74.4,48.2L74.2,49.4L74.4,50.2L74.3,51L75.2,51.8L74.7,51.9L74.4,52.6L74.1,52.2L73,52.5L73.5,52.8L73,53L72.7,52.7L73.1,53.7L73.7,54.1L73.3,54.8L73.7,55.3L72.9,55.2L72.3,54.3L71.1,53.1L70.9,52.2L70.5,51.9L68.9,51.3L68.1,50.4L67.2,50.1L66.8,50.4L67.2,51.2L68.1,51.9L69.2,52.6L70.6,53.2L70.6,53.5L69.8,53.2L70.2,53.8L69.9,54.9L69.7,54.2L69.2,53.6L68.1,52.9L67.7,52.9L66.3,52L66,51.4L65.3,51.2L64.3,52.1L63.3,51.9L62.6,52.2L62.7,53L62.2,53.4L61.6,53.6L61.1,54.7L61.3,55.1L60.9,55.8L60.2,56.5L58.9,56.5L58.4,57L57.7,56.3L56.4,56.4L56.4,55.4L56.1,55.1L56.5,53.8L56.5,52.6L56.3,52.3L57,51.9L58.8,52.1L60.1,52.1L60.3,51.7L60.3,50.4L59.4,49.5L58.7,49.2L58.6,48.8L59.2,48.7L60,48.8L59.8,48.1L60.3,48.4L61.3,47.9L61.4,47.4L62.2,46.9L62.5,46L64,45.4L63.5,44.5L63.5,43.6L64.1,43.2L64.2,43.8L64.4,43.9L64.1,44.5L64.4,45L64.8,45.3L65.4,44.9L66.1,45.3L67.2,44.5L68.1,44.6L68.5,44.1L68,43.2L68.2,42.6L68.9,42.9L68.6,42.2L68,41.8L68.7,41.5L69.4,41.4L69.5,41L69,40.9L68.5,41L67.7,41.5L67,41.2L66.8,40.7L66.4,40.2L66.4,39.6L66.8,38.8L66.1,38.5L65.8,38.7L65.7,39.1L65.9,39.3L65.4,40.3L65.5,41.1L66.4,41.6L66.3,42.2L66.1,42.4L66.3,43.9L65.9,43.9L65.8,44.4L65.4,44.4L65.1,43.9L64.1,42.6L63.7,42.3L63.2,43L62.8,43.1L62.2,42.9L61.6,41.1L61.8,40.8L62.5,40.3L62.9,39.7L63.4,38L63.9,37L64.2,36.7L64.6,36.7L64.6,36.3L65.2,36.1L66.1,36.2L66,36.4L66.4,36.6L66.5,36.4L67,36.6L67.7,36.5L68.9,36.7L69.6,37.1L69.4,37.6L68.1,37.6L68,37.7L68.7,37.9L69.3,38.6L70,38.7L69.5,38.3L69.5,38.1L70.3,38.2L70.4,38L69.9,37.8L69.9,37.2L70.4,37.2L70.2,36.9L69.7,36.7L69.5,36.4L69.1,36.3L69.7,36.2L70.1,36.4L70,36.5L70.5,36.8L70.7,36.6L70.4,36.3L70.5,35.4L70.8,35.7L71.1,35.3L71,35L71.5,35.1L71.2,34.8L70.8,34.7L70.6,34.6L71.1,34.5L72.4,34.5L72.1,34.3L71.1,34L70.4,33.8L70,33.4L69.3,33L69.6,32.9L70,33L70.5,33.3L71.2,33.5L72,33.9L72.5,34L72.9,34.2L73.7,34.8L73.8,34.7L73.5,34.4L73,34L72.6,33.9L72.2,33.7L71.7,33.6L71.1,33.3L70.5,33.2L70,32.8L70.7,33.1L70.8,33L70.3,32.9L70.1,32.7L70.1,32.5L70.5,32.5L70,32.4L69.2,32.2L69.1,32L69.1,31.7L68.7,31.7L68.3,31.5L67.9,31.2L67.7,31L67.5,31L67.4,30.8L67.5,30.8L67.1,30.6L67,30.5L66.4,30.4L66,30.3L66.1,30.2L66.3,30.3L66.4,30.1L66.2,30L66.5,29.9L66.8,29.9L67.9,30.2L67.8,30.1L67.7,30L68,30.1L67.5,29.9L67.3,29.7L67.5,29.8L67.1,29.5L66.7,29.5L66.3,29.3L66.3,29.2L66.8,29.3L67,29.3L66.9,29.2L66.3,29.1L66.2,29L65.8,28.9L65.6,28.9L65.1,28.8L64.9,28.8L64.5,28.7L63.1,28.4L63.1,28.4L62.7,28.3L61.8,28.2L61.4,28.2L61.3,28.1L61.4,28.1L61.2,28.1L61.2,28.1L62.6,28.3L64,28.5L65.4,28.7L66.7,29L68.1,29.3L69.4,29.7L70.8,30.1L72.1,30.6L73.4,31.1L74.7,31.6L75.9,32.2L77.2,32.9L78.4,33.6L79.6,34.3L80.7,35.1L81.9,35.9L83,36.7L84,37.6L85.1,38.6L86.1,39.5L87.1,40.5L88,41.6L88.9,42.6L89.8,43.7L90.6,44.8L91.4,46L92.1,47.2L92.9,48.4L93.5,49.6L94.1,50.9L94.7,52.1ZM58.9,28L58.8,28L58.5,28L58.5,28ZM31.7,98.2L31.3,97.8L31.7,98.1L30.9,97.3L30.6,97.1L31.1,97.6L30.9,97.4L29.6,96.1L29.4,95.9L28.5,94.9L28.6,94.9L27.3,93L26.7,92.2L26.1,91.1L25.9,90.6L24.5,87.3L23.8,85.4L23.3,84.6L22.6,83.6L21.6,82L21,80.3L19.9,76.5L19.5,75.5L19.4,74.5L19.6,73.6L19.4,73L19.5,71.2L19.8,71.1L19.9,70.4L20.2,69.9L20.3,67.9L20.3,66.7L20.2,66L19.8,66.3L19.9,66.8L19.4,65.7L19.4,65L19.2,63.8L19.4,63.2L19.4,61.5L19.3,60.1L19.5,58.5L19.6,57.8L19.5,57.7L19.9,55.8L20.1,55.1L20.3,54.7L20.3,54.7L20.7,53.4L21.3,52.1L21.9,50.9L22.5,49.6L23.1,48.4L23.8,47.2L24.6,46L25.4,44.9L26.2,43.7L27.1,42.6L28,41.6L28.9,40.5L29.9,39.5L30.9,38.6L31.9,37.7L33,36.8L34.1,35.9L35.3,35.1L36.4,34.3L37.6,33.6L38.8,32.9L40.1,32.3L41.3,31.6L42.6,31.1L43.9,30.6L45.2,30.1L46.5,29.7L47.9,29.3L49.2,29L50.6,28.7L52,28.5L53.1,28.3L53.1,28.3L52.7,28.4L52.5,28.4L52.5,28.4L51.7,28.6L50.6,28.8L50.1,28.9L49,29.2L48.8,29.2L47.8,29.5L47,29.7L47.1,29.8L46.8,29.9L46.7,30.1L46.4,30.1L46.7,30.1L45.8,30.4L46.1,30.4L45.6,30.5L45.7,30.6L44,31.5L43.8,31.5L43.5,31.7L43.4,31.9L43,32.1L43.3,32.1L43.6,32L43.8,32.1L43.2,32.4L43.2,32.5L42.9,32.7L42.9,33L43.3,32.8L43.1,33.3L43.7,33L44.4,32.6L45.1,32.4L45.6,32.3L45.2,32.6L44.5,33L44.1,33L44.1,33.2L44.1,33.2L43.4,33.5L43.9,33.4L43.6,33.7L43.1,33.9L42.7,34.1L43.8,33.9L44.5,33.6L44.5,33.9L44.2,34.1L43.5,34.4L42.9,34.7L42.4,34.8L42.3,34.5L41.1,34.9L40.7,35L40.6,34.8L39.9,35.1L39.8,35L38.6,35.4L37.4,36L37.3,36.2L36.3,36.9L36.5,37L36.3,37.4L35.9,38L35.6,38.6L35.8,39L35.3,39.4L34.3,40.4L33.9,41.1L34.8,40.6L35.6,39.9L35.8,39.5L36.2,39.5L37.2,39.2L38,38.4L38.2,38L39,37.7L40.3,36.7L40.5,36.7L40.6,37.1L40.9,37.1L40.4,37.8L40.7,38L39.6,39L39.5,39.5L40,39.4L41.1,38.9L40.1,40.7L39.7,41L39.6,41.8L39.9,42.3L39.6,42.8L39.7,43.2L39.3,43.8L38.6,44L38,44L37.3,44.2L36.8,44.1L36.4,43.7L35.8,43.4L34.8,43.7L33.2,44.5L33.4,44.6L34.4,44.1L35.2,44L35.6,44.1L35.6,44.5L35.1,44.7L34.4,45.8L34.5,46.3L35,46.4L35.8,45.9L35.5,46.6L34.9,46.8L34.1,46.8L33.1,47.2L32.9,47L33.2,46.5L34,46.3L33.3,46L33.2,46.2L32,46.4L31.5,46.7L31.1,47.5L30.3,47.3L30.4,47.6L29.9,47.4L29.4,47.9L28.4,48.6L28.6,48L27.5,50L27.1,50.3L26.3,50.5L25,51.3L24.7,51.7L23.7,54.4L23.1,55.3L23,55.2L23.6,53.2L23.8,52.8L24.1,51.8L23.9,51.7L24,50.9L23.6,50.4L23.3,51.1L23.2,50.8L23.3,50.3L23.3,49.9L23.2,49.8L22.8,50.1L22.5,50.4L22,51.4L21.6,52.2L21,53.2L20.6,54.5L20.1,55.9L20,56.7L20.3,56.9L20.4,56.8L20.8,55.8L21.1,55.9L21.2,56.2L20,59.1L19.8,59.3L20.3,60.4L20.3,61.2L19.7,63.4L19.6,64.2L19.7,65.7L20.2,65.5L20.6,66.8L21,66.5L21.2,65.8L21.6,65.6L21.8,65.8L22.4,65.4L22.5,65.7L22.2,66L22,67.6L22.3,67.3L22.3,66.4L23.1,66.7L23.2,67.4L23.9,67.7L24.3,68.4L24.5,68.1L25.5,68.6L25.2,69L25.7,69.6L25.7,70.2L26.3,70.9L27,72.6L28,73L28.9,73.8L29.6,74.8L30.2,77.2L30,77.8L30.9,78.2L30.9,78.9L31.3,78.6L32.9,79.7L33.1,80.4L33.7,80.4L34.8,81L35.7,81.2L37.3,82.8L38.6,83.5L38.9,84.7L38.8,85.7L37.8,86.7L36.9,88.1L37.1,89.2L37.1,91.3L36.7,91.9L36.7,92.4L36.4,92.9L35.1,92.7L34.3,92.8L33.7,93.5L34.1,94.8L33.9,95L33.9,95.7L33.6,96.1L33.5,96.8L33.3,96.9L31.8,96.1L32.5,96.7L33.2,97.5L33.3,97.9L33,97.9L32.1,97.5L32.8,98.3L32.5,98.2L32.1,98L32.5,98.4L33.2,98.8L33.1,99L33.6,99.5L33.4,99.4L33.7,99.7L34.6,100.3L34.9,100.6L34.9,100.6L35.3,100.9L35.4,101L36,101.4L36,101.4L34.8,100.6L33.7,99.8L32.6,98.9ZM46.6,32.7L46.2,32.9L46.7,32.7L47.1,32.8L46.5,33.2L46.1,33.3L46.7,33.4L46.4,33.9L46.1,34L46.4,34.1L46.1,34.4L46.1,34.6L45.6,35.2L45.1,35.2L45.1,35.9L44.8,36.3L45,36.5L44.6,36.7L43.7,37L44,36.2L43.8,36.2L43.4,36.4L43.1,37.1L42.7,37.6L42.3,37.8L42.3,37.1L41.7,38L41.5,37.6L41.6,36.9L41.8,36.8L42,36.1L41.9,36.2L41.5,36L41.6,35.8L42.1,35.6L42.6,35.9L43.1,35.6L43.8,35.4L44.2,35.1L44.4,34.5L44.6,34.5L45,34L44.6,33.9L44.6,33.6L44.7,33.2L44.9,33L45.2,33L45.2,32.9L45.9,32.6L46.8,32.5L47,32.6ZM53.7,31.4L53.8,31.6L53.6,31.8L52.8,31.8L52.9,31.9L52.2,31.9L51.6,32L51.2,32L51,31.9L50.6,32.1L50,32.1L49.4,32.2L49.3,32.4L48.8,32.4L48.9,32.2L48.7,32L48.7,31.8L49,31.7L49.2,31.8L49.7,31.6L49.5,31.9L49.9,31.7L50,31.6L50.5,31.6L50.7,31.5L51.3,31.3L51.3,31.5L51.6,31.5L51.5,31.3L51.7,31.1L52.4,30.9L52.7,31L53,31L52.8,31.2L53.2,31.1L53.4,31.2L53.5,31.3L53.7,31.3ZM56.4,32.1L56.7,32.4L56.5,32.5L55.6,32.4L55.6,32.5L56,32.5L56.2,32.6L56.4,32.6L56.4,32.7L56.2,32.9L56.5,32.8L57,32.7L57.3,32.8L57.3,32.9L56.6,33.3L56.2,33.7L56,34.1L56.1,34.4L55.5,34.5L55.7,34.7L55.6,35L55.4,35.1L55.5,35.4L55.1,35.4L55.1,35.7L54.5,35.7L54.6,36.2L54.2,36L54.5,36.5L54.4,36.9L54,36.9L53.7,36.5L53.7,36.8L53.3,37L54.2,37.1L52.6,37.7L51.5,37.7L50.5,38.3L49.8,38.5L48.8,38.5L48.3,38.8L47.7,39.4L47,39.6L46.8,40L45.9,40.8L45.5,40.8L45.4,40.3L44.9,40.1L45.3,38.6L45.9,37.9L46,37.4L46.5,36.9L47.2,36.5L47.7,36.5L48.3,36L47.6,36.1L47.5,35.9L48.2,35.5L48.5,35.7L48.6,35.2L48.4,35.1L49,34.8L50.1,33.7L50.1,33.4L49.5,33L49.8,32.7L50.4,32.8L50.2,32.5L50.4,32.3L50.6,32.2L51.6,32.3L51.9,32.3L51.9,32.1L52.2,32L52.8,32L53,32L53.2,31.9L53.8,31.9L54,32L53.9,32.1L54.3,32L54.4,32.4L54.4,32.2L54.6,32.1L55.1,32L55.4,32L55.6,31.9L55.8,32Z" fill="url(#r3Land)" stroke="#0a2744" stroke-width="0.6" stroke-linejoin="round"/>
+</g>
+<circle cx="58" cy="68" r="40" fill="url(#r3Shade)"/>
+<ellipse cx="44" cy="46" rx="15" ry="8" transform="rotate(-32 44 46)" fill="#ffffff" opacity="0.28"/>
+<circle cx="58" cy="68" r="40" fill="none" stroke="#0c2d4d" stroke-opacity="0.22" stroke-width="1.3"/>
+<!-- green crescent behind the globe -->
+<path d="M23 42C33 22 58 13 80 20 62 19 40 28 30 47 28 51 27 54 26 58 21 53 20 47 23 42z" fill="url(#r3Green)"/>
+<!-- navy trail -->
+<path class="r3-trail" d="M2 99C34 79 80 65 105 46 82 71 40 93 2 99z" fill="url(#r3Navy)" opacity="0.96"/>
+<!-- green swoosh with a glossy streak -->
+<g class="r3-swoosh">
+  <path d="M2 91C36 65 80 52 109 32 85 57 44 83 2 91z" fill="url(#r3Green)"/>
+  <path d="M10 87C42 65 80 53 103 38" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/>
+  <circle cx="7" cy="89" r="6.5" fill="url(#r3Flare)"/>
+</g>
+<!-- airliner -->
+<g class="r3-plane">
+  <g transform="translate(100 25) rotate(-40) scale(0.6)">
+    <path d="M8 -3L-10 -27 -17 -27 -12 -3Z M8 3L-10 27 -17 27 -12 3Z" fill="#1f9d4a"/>
+    <path d="M-22 -2.6L-30 -11.5 -35 -11.5 -31 -2.6Z M-22 2.6L-30 11.5 -35 11.5 -31 2.6Z" fill="#1f9d4a"/>
+    <ellipse cx="-4" cy="-14" rx="4.6" ry="2" fill="#0c2d4d"/><ellipse cx="-4" cy="14" rx="4.6" ry="2" fill="#0c2d4d"/>
+    <path d="M-31 0C-30 -2.6 -18 -3.6 0 -3.6 14 -3.6 26 -2.1 31 0 26 2.1 14 3.6 0 3.6 -18 3.6 -30 2.6 -31 0Z" fill="#ffffff" stroke="#0c2d4d" stroke-width="1.3"/>
+    <path d="M15 -0.2C19 -1.2 24 -1.2 27 -0.2 24 0.8 19 0.8 15 -0.2Z" fill="#0c2d4d" opacity="0.6"/>
+  </g>
+</g>
+<path d="M132.12 79 140.52 37H159.36Q167.7 37 172.26 40.63Q176.82 44.26 176.82 50.8Q176.82 56.08 174.21 60.04Q171.6 64 166.86 66.22Q166.2 66.52 165.48 66.76L172.5 79H157.8L151.86 68.44H148.38L146.28 79ZM150.48 57.76H156.3Q159.24 57.76 160.86 56.29Q162.48 54.82 162.48 52.18Q162.48 49.9 161.07 48.91Q159.66 47.92 157.2 47.92H152.46Z M199.26 79.96Q192.72 79.96 187.95 77.56Q183.18 75.16 180.57 70.93Q177.96 66.7 177.96 61.18Q177.96 55.6 179.91 51.01Q181.86 46.42 185.4 43.06Q188.94 39.7 193.8 37.87Q198.66 36.04 204.42 36.04Q210.96 36.04 215.73 38.44Q220.5 40.84 223.11 45.07Q225.72 49.3 225.72 54.82Q225.72 60.4 223.77 64.99Q221.82 69.58 218.28 72.94Q214.74 76.3 209.88 78.13Q205.02 79.96 199.26 79.96ZM200.46 68.5Q203.1 68.5 205.11 67.48Q207.12 66.46 208.56 64.66Q210 62.86 210.72 60.55Q211.44 58.24 211.44 55.66Q211.44 53.2 210.45 51.37Q209.46 49.54 207.63 48.52Q205.8 47.5 203.22 47.5Q200.64 47.5 198.6 48.52Q196.56 49.54 195.12 51.34Q193.68 53.14 192.96 55.45Q192.24 57.76 192.24 60.34Q192.24 62.74 193.23 64.6Q194.22 66.46 196.05 67.48Q197.88 68.5 200.46 68.5Z M246.18 79.96Q239.64 79.96 235.26 77.47Q230.88 74.98 229.05 70.51Q227.22 66.04 228.42 60.1L233.04 37H247.2L242.64 59.86Q241.74 64.3 243.18 66.4Q244.62 68.5 247.92 68.5Q250.98 68.5 252.75 66.55Q254.52 64.6 255.48 59.86L260.04 37H273.96L269.22 60.7Q267.36 70.12 261.6 75.04Q255.84 79.96 246.18 79.96Z M279.66 79 285.84 47.98H273.54L275.76 37H314.52L312.3 47.98H300L293.82 79Z M324.6 68.32H345.66L343.5 79H308.58L316.98 37H351.12L348.96 47.68H328.74L327.78 52.6H345.54L343.5 62.8H325.68Z" fill="var(--r3-ink,#0c2d4d)"/>
+<path d="M370.76 80.06Q365.81 80.06 361.22 78.87Q356.63 77.68 352.94 75.24L360 64.41Q362.7 66.13 365.84 66.95Q368.97 67.78 371.81 67.78Q373.99 67.78 375.48 67.32Q376.96 66.86 377.72 65.97Q378.48 65.07 378.48 63.82Q378.48 62.43 377.36 61.74Q376.23 61.05 373.86 61.05H367.46L369.37 51.48L377.42 44.55H361.05L363.43 32.8H397.88L395.97 42.37L385.47 51.48Q386.13 51.68 386.79 51.94Q390.29 53.46 392.24 56.23Q394.19 59 394.19 62.76Q394.19 67.71 391.12 71.64Q388.05 75.57 382.74 77.81Q377.42 80.06 370.76 80.06Z" fill="url(#r3Three)"/>
+<path d="M200.57 107V97.55H201.92V105.83H207.03V107Z M220.05 107.11Q218.97 107.11 218.05 106.74Q217.12 106.38 216.45 105.72Q215.77 105.07 215.39 104.19Q215.01 103.31 215.01 102.28Q215.01 101.24 215.39 100.36Q215.77 99.48 216.45 98.83Q217.12 98.17 218.04 97.81Q218.96 97.44 220.05 97.44Q221.13 97.44 222.04 97.8Q222.95 98.16 223.63 98.81Q224.32 99.47 224.69 100.34Q225.06 101.22 225.06 102.28Q225.06 103.33 224.69 104.21Q224.32 105.08 223.63 105.74Q222.95 106.39 222.04 106.75Q221.13 107.11 220.05 107.11ZM220.05 105.91Q220.83 105.91 221.5 105.64Q222.17 105.37 222.66 104.87Q223.16 104.38 223.43 103.72Q223.71 103.06 223.71 102.28Q223.71 101.49 223.43 100.83Q223.16 100.17 222.66 99.68Q222.17 99.18 221.5 98.91Q220.83 98.64 220.05 98.64Q219.25 98.64 218.59 98.91Q217.92 99.18 217.42 99.68Q216.92 100.17 216.64 100.83Q216.36 101.49 216.36 102.28Q216.36 103.06 216.64 103.72Q216.92 104.38 217.42 104.87Q217.92 105.37 218.59 105.64Q219.25 105.91 220.05 105.91Z M238.59 107.11Q237.5 107.11 236.58 106.75Q235.66 106.39 234.99 105.74Q234.31 105.08 233.93 104.21Q233.55 103.33 233.55 102.28Q233.55 101.22 233.93 100.34Q234.31 99.47 234.99 98.81Q235.67 98.16 236.59 97.8Q237.51 97.44 238.62 97.44Q239.74 97.44 240.67 97.81Q241.6 98.17 242.25 98.9L241.41 99.74Q240.83 99.17 240.15 98.91Q239.47 98.64 238.67 98.64Q237.86 98.64 237.17 98.91Q236.47 99.18 235.96 99.67Q235.46 100.16 235.18 100.82Q234.9 101.49 234.9 102.28Q234.9 103.04 235.18 103.71Q235.46 104.38 235.96 104.87Q236.47 105.37 237.16 105.64Q237.85 105.91 238.66 105.91Q239.41 105.91 240.12 105.66Q240.51 105.53 240.87 105.3V102.22H242.17V105.91Q241.47 106.5 240.53 106.8Q239.59 107.11 238.59 107.11Z M251.95 107V97.55H253.3V107Z M266.09 107.11Q265.01 107.11 264.02 106.78Q263.03 106.45 262.47 105.92L262.97 104.87Q263.51 105.34 264.34 105.65Q265.18 105.96 266.09 105.96Q266.91 105.96 267.42 105.77Q267.94 105.58 268.18 105.25Q268.42 104.92 268.42 104.5Q268.42 104.02 268.1 103.72Q267.79 103.42 267.28 103.24Q266.77 103.06 266.17 102.92Q265.56 102.79 264.94 102.61Q264.33 102.42 263.82 102.14Q263.32 101.86 263.01 101.38Q262.7 100.9 262.7 100.14Q262.7 99.41 263.08 98.8Q263.47 98.18 264.27 97.81Q265.07 97.44 266.31 97.44Q267.14 97.44 267.95 97.66Q268.76 97.87 269.35 98.28L268.91 99.36Q268.3 98.95 267.62 98.77Q266.95 98.59 266.31 98.59Q265.52 98.59 265.01 98.79Q264.49 98.99 264.26 99.33Q264.02 99.67 264.02 100.09Q264.02 100.59 264.34 100.88Q264.65 101.18 265.16 101.36Q265.67 101.53 266.27 101.67Q266.88 101.82 267.5 101.99Q268.11 102.17 268.62 102.45Q269.12 102.73 269.43 103.21Q269.74 103.68 269.74 104.42Q269.74 105.14 269.35 105.75Q268.96 106.37 268.14 106.74Q267.33 107.11 266.09 107.11Z M280.79 107V98.72H277.55V97.55H285.37V98.72H282.13V107Z M294.04 107V97.55H295.39V107Z M309.65 107.11Q308.57 107.11 307.66 106.75Q306.75 106.39 306.08 105.74Q305.41 105.08 305.03 104.21Q304.66 103.33 304.66 102.28Q304.66 101.22 305.03 100.34Q305.41 99.47 306.09 98.81Q306.76 98.16 307.67 97.8Q308.58 97.44 309.66 97.44Q310.76 97.44 311.68 97.81Q312.61 98.18 313.25 98.91L312.38 99.76Q311.84 99.2 311.16 98.92Q310.49 98.64 309.72 98.64Q308.92 98.64 308.24 98.91Q307.56 99.18 307.06 99.67Q306.56 100.16 306.28 100.82Q306 101.49 306 102.28Q306 103.06 306.28 103.73Q306.56 104.39 307.06 104.88Q307.56 105.37 308.24 105.64Q308.92 105.91 309.72 105.91Q310.49 105.91 311.16 105.63Q311.84 105.35 312.38 104.77L313.25 105.62Q312.61 106.35 311.68 106.73Q310.76 107.11 309.65 107.11Z M325 107.11Q323.92 107.11 322.94 106.78Q321.95 106.45 321.39 105.92L321.89 104.87Q322.43 105.34 323.26 105.65Q324.1 105.96 325 105.96Q325.83 105.96 326.34 105.77Q326.85 105.58 327.1 105.25Q327.34 104.92 327.34 104.5Q327.34 104.02 327.02 103.72Q326.7 103.42 326.2 103.24Q325.69 103.06 325.08 102.92Q324.48 102.79 323.86 102.61Q323.25 102.42 322.74 102.14Q322.24 101.86 321.93 101.38Q321.62 100.9 321.62 100.14Q321.62 99.41 322 98.8Q322.38 98.18 323.19 97.81Q323.99 97.44 325.23 97.44Q326.06 97.44 326.87 97.66Q327.68 97.87 328.27 98.28L327.83 99.36Q327.22 98.95 326.54 98.77Q325.87 98.59 325.23 98.59Q324.44 98.59 323.92 98.79Q323.41 98.99 323.17 99.33Q322.94 99.67 322.94 100.09Q322.94 100.59 323.26 100.88Q323.57 101.18 324.08 101.36Q324.59 101.53 325.19 101.67Q325.8 101.82 326.41 101.99Q327.03 102.17 327.54 102.45Q328.04 102.73 328.35 103.21Q328.66 103.68 328.66 104.42Q328.66 105.14 328.27 105.75Q327.88 106.37 327.06 106.74Q326.25 107.11 325 107.11Z" fill="var(--r3-sub,#5d7367)"/>
+<path d="M132 102.2H190.1M338.2 102.2H396.4" stroke="var(--r3-sub,#5d7367)" stroke-width="1.1" opacity="0.5" fill="none"/>
+  </symbol>
+</svg>
+
 
 <div id="dynamicBg" class="bg-dynamic"></div>
 <div class="particles" id="particles"></div>
@@ -26,9 +98,10 @@
 <!-- Welcome Screen -->
 <div id="welcomeScreen" class="welcome-screen">
     <header class="wc-header">
-        <a class="wc-brand" href="#wcHome" aria-label="Route 3 home">
-            <span class="wc-brand-mark">R<span>3</span></span>
-            <span class="wc-brand-text"><span class="wc-brand-name">ROUTE <b>3</b></span><small>COURIER &amp; LOGISTICS</small></span>
+        <a class="wc-brand" href="#wcHome" aria-label="Route 3 home" onclick="event.preventDefault(); history.replaceState(null, '', window.location.pathname); window.location.reload();">
+            <span class="r3-logo">
+                <svg class="r3-lockup" viewBox="0 0 402.4 120" role="img" aria-label="Route 3 Logistics" focusable="false"><use href="#r3-logo"/></svg>
+            </span>
         </a>
         <button type="button" class="wc-menu-toggle" id="wcMenuToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="wcNav">&#9776;</button>
         <nav class="wc-nav" id="wcNav" aria-label="Main">
@@ -64,6 +137,11 @@
                 <div class="wc-floating-tag wc-tag-top">ON THE MOVE</div>
                 <div class="wc-floating-tag wc-tag-bottom">DELIVERED WITH CARE</div>
             </div>
+            <a class="wc-scroll-cue" href="#wcServices" aria-label="Scroll down to services">
+                <span class="wc-mouse" aria-hidden="true"><i></i></span>
+                <em>Scroll down</em>
+                <span class="wc-chevrons" aria-hidden="true"><b></b><b></b></span>
+            </a>
         </section>
 
         <section class="wc-trust" aria-label="What we offer">
@@ -80,19 +158,31 @@
             </div>
             <div class="wc-service-grid">
                 <article class="wc-service-card">
-                    <div class="wc-service-icon" aria-hidden="true">&#8599;</div>
+                    <span class="wc-service-num" aria-hidden="true">01</span>
+                    <div class="wc-service-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M3 7h11v9H3z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
+                    </div>
+                    <span class="wc-service-tag">Across Pakistan</span>
                     <h3>Domestic Courier</h3>
                     <p>Send parcels across Pakistan with a practical, dependable delivery solution.</p>
                     <a href="#wcContact">Ask about service <span>&rarr;</span></a>
                 </article>
                 <article class="wc-service-card">
-                    <div class="wc-service-icon" aria-hidden="true">&#9678;</div>
+                    <span class="wc-service-num" aria-hidden="true">02</span>
+                    <div class="wc-service-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3z"/></svg>
+                    </div>
+                    <span class="wc-service-tag">Worldwide</span>
                     <h3>International Shipping</h3>
                     <p>Shipping support for parcels travelling to destinations beyond Pakistan.</p>
                     <a href="#wcContact">Ask about service <span>&rarr;</span></a>
                 </article>
                 <article class="wc-service-card">
-                    <div class="wc-service-icon" aria-hidden="true">&#9636;</div>
+                    <span class="wc-service-num" aria-hidden="true">03</span>
+                    <div class="wc-service-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/><path d="M11 13v2h2v-2"/></svg>
+                    </div>
+                    <span class="wc-service-tag">For businesses</span>
                     <h3>Business Shipping</h3>
                     <p>Courier support for online sellers and businesses managing regular orders.</p>
                     <a href="#wcContact">Ask about service <span>&rarr;</span></a>
@@ -130,9 +220,10 @@
     </main>
 
     <footer class="wc-footer">
-        <a class="wc-brand wc-footer-brand" href="#wcHome" aria-label="Route 3 home">
-            <span class="wc-brand-mark">R<span>3</span></span>
-            <span class="wc-brand-text"><span class="wc-brand-name">ROUTE <b>3</b></span><small>COURIER &amp; LOGISTICS</small></span>
+        <a class="wc-brand wc-footer-brand" href="#wcHome" aria-label="Route 3 home" onclick="event.preventDefault(); history.replaceState(null, '', window.location.pathname); window.location.reload();">
+            <span class="r3-logo r3-logo-sm">
+                <svg class="r3-lockup" viewBox="0 0 402.4 120" role="img" aria-label="Route 3 Logistics" focusable="false"><use href="#r3-logo"/></svg>
+            </span>
         </a>
         <span>&copy; <span id="wcYear">2026</span> Route 3. All rights reserved.</span>
         <a href="#wcHome">Back to top &uarr;</a>
@@ -204,12 +295,11 @@
 <!-- Dashboard -->
 <div id="dashboard" class="dashboard">
     <div class="dash-topbar">
-        <div class="logo-section">
-            <div class="dash-logo-mark"><i class="fas fa-route"></i></div>
-            <div>
-                <h1>ROUTE 3 <span>TRAX</span></h1>
-                <div class="dash-logo-sub">Route3 Logistics</div>
-            </div>
+        <div class="logo-section" title="Refresh" style="cursor: pointer;" onclick="history.replaceState(null, '', window.location.pathname); window.location.reload();">
+            <span class="r3-logo on-dark">
+                <svg class="r3-lockup" viewBox="0 0 402.4 120" role="img" aria-label="Route 3 Logistics" focusable="false"><use href="#r3-logo"/></svg>
+                <em class="r3-badge">TRAX</em>
+            </span>
         </div>
         <div class="user-section">
             <div class="connection-status">
@@ -304,7 +394,7 @@
 
                 <div class="form-section">
                     <h4><i class="fas fa-cube"></i> Cargo Details</h4>
-                    <input type="text" id="parcelDescription" placeholder="Description *" style="width:100%; margin-bottom:12px; padding:11px 14px; border:1px solid #e2e8ec; background:#f7f9f9; border-radius:10px;">
+                    <input type="text" id="parcelDescription" placeholder="Description *" style="width:100%; margin-bottom:12px; padding:11px 14px; border:1px solid #e1ebe5; background:#f7f9f9; border-radius:10px;">
                     <div class="form-row">
                         <input type="number" id="quantity" placeholder="Quantity" value="1">
                         <input type="text" id="weight" placeholder="Weight (kg)">
@@ -372,7 +462,7 @@
     <div class="loading-box">
         <div class="loading-truck"><i class="fas fa-truck-fast"></i></div>
         <div class="loading-dots"><span></span><span></span><span></span></div>
-        <p style="font-weight:600; color:#102b46;">Processing...</p>
+        <p style="font-weight:600; color:#0b3d2a;">Processing...</p>
     </div>
 </div>
 

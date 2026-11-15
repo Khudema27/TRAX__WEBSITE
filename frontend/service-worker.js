@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trax-v6';
+const CACHE_NAME = 'trax-v7';
 const SHELL_ASSETS = [
     '/',
     '/index.html',

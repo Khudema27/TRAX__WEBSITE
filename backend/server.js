@@ -586,15 +586,17 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
     // so an RPX id we generated ourselves returns OUR real shipment
     // data and never gets sent to rapidexpress.pk.
     // ============================================================
-    if (cleanNumber.startsWith('TRX') || cleanNumber.startsWith('CN') || cleanNumber.startsWith('RPX')) {
+    // Case-insensitive: "trx12345678" typed in lowercase must still find the shipment.
+    const lookupKey = cleanNumber.toUpperCase();
+    if (/^(TRX|CN|RPX)/.test(lookupKey)) {
         console.log(`🔍 Checking user-created shipment: ${cleanNumber}`);
         try {
             // Search by trackingNumber, customerCNumber, OR our own rapidexId
             const storedShipment = await StoredShipment.findOne({
                 $or: [
-                    { trackingNumber: cleanNumber },
-                    { customerCNumber: cleanNumber },
-                    { rapidexId: cleanNumber }
+                    { trackingNumber: lookupKey },
+                    { customerCNumber: lookupKey },
+                    { rapidexId: lookupKey }
                 ]
             }).lean();
             
@@ -602,29 +604,25 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 console.log(`✅ Found user-created shipment: ${cleanNumber}`);
                 console.log(`📋 Tracking: ${storedShipment.trackingNumber}, C/N: ${storedShipment.customerCNumber}`);
                 
-                // Build timeline from stored data
-                const timeline = [
-                    {
-                        date: new Date(storedShipment.createdAt).toISOString().split('T')[0],
-                        time: new Date(storedShipment.createdAt).toTimeString().slice(0, 8),
-                        location: storedShipment.origin || 'Pakistan',
-                        status: 'Shipment Created'
-                    }
-                ];
+                // Ask the partner systems (APX / RapidEx) for the REAL events of this
+                // shipment, then merge them with our own "Shipment Created" row.
+                const liveData = await lookupLiveCarrierData(storedShipment);
+                console.log(liveData
+                    ? `📡 Live data found for ${storedShipment.trackingNumber}: ${liveData.events.length} events`
+                    : `ℹ️ No live partner data for ${storedShipment.trackingNumber} yet (showing our own record)`);
 
-                // Add status updates if available
-                if (storedShipment.status && storedShipment.status !== 'Created') {
-                    timeline.push({
-                        date: new Date(storedShipment.updatedAt).toISOString().split('T')[0],
-                        time: new Date(storedShipment.updatedAt).toTimeString().slice(0, 8),
-                        location: storedShipment.destination || 'Processing',
-                        status: storedShipment.status
-                    });
-                }
+                const timeline = buildStoredTimeline(storedShipment, liveData ? liveData.events : []);
+                const lastEvent = timeline[timeline.length - 1];
+                const domestic = isDomesticShipment(storedShipment.origin, storedShipment.destination);
+                const cityOk = c => c && c !== 'N/A';
+                const originLabel = domestic && cityOk(storedShipment.shipperCity)
+                    ? `${storedShipment.shipperCity}, Pakistan` : (storedShipment.origin || 'Pakistan');
+                const destinationLabel = domestic && cityOk(storedShipment.consigneeCity)
+                    ? `${storedShipment.consigneeCity}, Pakistan` : (storedShipment.destination || 'International');
 
                 // Determine which number was used for tracking
-                const isCN = cleanNumber.startsWith('CN');
-                const isRapidex = cleanNumber.startsWith('RPX');
+                const isCN = lookupKey.startsWith('CN');
+                const isRapidex = lookupKey.startsWith('RPX');
                 const displayNumber = isCN ? storedShipment.customerCNumber
                     : isRapidex ? storedShipment.rapidexId
                     : storedShipment.trackingNumber;
@@ -635,13 +633,14 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                     rapidexId: storedShipment.rapidexId,
                     displayNumber: displayNumber,
                     searchedWith: isCN ? 'Customer C/N' : isRapidex ? 'ROUTE3 ID' : 'Tracking ID',
-                    latestStatus: storedShipment.status || 'Created',
-                    latestLocation: storedShipment.destination || 'Processing',
-                    lastUpdate: storedShipment.lastUpdate || new Date().toISOString(),
-                    origin: storedShipment.origin || 'Pakistan',
-                    destination: storedShipment.destination || 'International',
-                    originCode: storedShipment.origin || 'N/A',
-                    destinationCode: storedShipment.destination || 'N/A',
+                    latestStatus: (liveData && lastEvent ? lastEvent.status : null) || storedShipment.status || 'Created',
+                    latestLocation: (liveData && lastEvent ? lastEvent.location : null)
+                        || (domestic && cityOk(storedShipment.consigneeCity) ? storedShipment.consigneeCity : storedShipment.destination) || 'Processing',
+                    lastUpdate: (liveData && lastEvent ? `${lastEvent.date} ${lastEvent.time}`.trim() : null) || storedShipment.lastUpdate || new Date().toISOString(),
+                    origin: originLabel,
+                    destination: destinationLabel,
+                    originCode: domestic && cityOk(storedShipment.shipperCity) ? storedShipment.shipperCity : (storedShipment.origin || 'N/A'),
+                    destinationCode: domestic && cityOk(storedShipment.consigneeCity) ? storedShipment.consigneeCity : (storedShipment.destination || 'N/A'),
                     timeline: timeline,
                     shipmentDetails: {
                         service: storedShipment.service || 'Standard',
@@ -654,30 +653,31 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                         shippingAmount: storedShipment.shippingAmount != null ? storedShipment.shippingAmount : null,
                         pieces: storedShipment.pieces || '1',
                         date: new Date(storedShipment.createdAt).toISOString().split('T')[0],
-                        mode: 'Air',
+                        mode: domestic ? 'Road' : 'Air',
                         product: storedShipment.description || 'N/A',
                         referenceNo: storedShipment.trackingNumber
                     },
                     shipper: {
                         name: storedShipment.shipperName || 'N/A',
                         city: storedShipment.shipperCity || 'N/A',
-                        country: 'Pakistan',
+                        country: storedShipment.origin || 'Pakistan',
                         address: storedShipment.shipperAddress || 'N/A',
                         phone: storedShipment.shipperPhone || 'N/A'
                     },
                     consignee: {
                         name: storedShipment.consigneeName || 'N/A',
                         city: storedShipment.consigneeCity || 'N/A',
-                        country: 'International',
+                        country: storedShipment.destination || 'International',
                         zip: 'N/A',
                         address: storedShipment.consigneeAddress || 'N/A',
                         phone: storedShipment.consigneePhone || 'N/A'
                     },
                     bookingDate: new Date(storedShipment.createdAt).toISOString().split('T')[0],
-                    deliveryDate: 'N/A',
+                    deliveryDate: (liveData && liveData.details && liveData.details.expectedDeliveryDate) || 'N/A',
                     pieces: storedShipment.pieces || '1',
                     totalWeight: storedShipment.weight || 'N/A',
-                    source: 'ROUTE3 User Created Shipment',
+                    source: liveData ? 'ROUTE3 - Live Data' : 'ROUTE3 User Created Shipment',
+                    liveData: Boolean(liveData),
                     isVerified: true,
                     isRealData: true,
                     isGlobal: false,
@@ -779,7 +779,13 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
     // ============================================================
     try {
         console.log(`📡 Attempting SmartCargo API for: ${cleanNumber}`);
-        const result = await fetchFromSmartCargo(cleanNumber);
+        let result = await fetchFromSmartCargo(cleanNumber);
+        // "TRX1350120891" is known to APX as "1350120891" - retry without the prefix.
+        const noEvents = r => !(r && r.success && r.data && Array.isArray(r.data.trackingStatus) && r.data.trackingStatus.length > 0);
+        if (noEvents(result) && /^TRX/i.test(cleanNumber) && plainNumberOf(cleanNumber)) {
+            console.log(`📡 Retrying SmartCargo without the TRX prefix: ${plainNumberOf(cleanNumber)}`);
+            try { result = await fetchFromSmartCargo(plainNumberOf(cleanNumber)); } catch (retryErr) { console.log(`❌ SmartCargo retry error: ${retryErr.message}`); }
+        }
         
         if (result && result.success && result.data) {
             const d = result.data;
@@ -862,6 +868,19 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
     // ============================================================
     // STEP 3: Check REAL_DATA_DATABASE
     // ============================================================
+    if (/^TRX/i.test(cleanNumber) && !REAL_DATA_DATABASE[cleanNumber] && REAL_DATA_DATABASE[plainNumberOf(cleanNumber)]) {
+        // TRX id whose plain number is one of our pre-loaded real shipments
+        const plain = plainNumberOf(cleanNumber);
+        console.log(`✅ Found REAL data in database for: ${plain} (searched as ${cleanNumber})`);
+        return res.json({
+            ...REAL_DATA_DATABASE[plain],
+            trackingNumber: cleanNumber,
+            displayNumber: cleanNumber,
+            customerCNumber: null,
+            searchedWith: 'Pre-loaded Database',
+            isUserCreated: false
+        });
+    }
     if (REAL_DATA_DATABASE[cleanNumber]) {
         console.log(`✅ Found REAL data in database for: ${cleanNumber}`);
         const data = REAL_DATA_DATABASE[cleanNumber];
@@ -1403,6 +1422,172 @@ setInterval(() => {
         if (now >= val.expiresAt) smartCargoResultCache.delete(key);
     }
 }, 5 * 60 * 1000).unref();
+
+// ==================== LIVE DATA FOR USER-CREATED (TRX) SHIPMENTS ====================
+// A shipment created on ROUTE3 gets a TRX id. The same id can be looked up on
+// the partner systems (APX / SmartCargo and RapidEx), where the real events
+// live. When someone tracks the TRX id here we now ask those systems too and
+// show their real events, instead of only our own "Shipment Created" row.
+
+const LIVE_LOOKUP_TIMEOUT_MS = 8000;
+const LIVE_LOOKUP_TTL_HIT_MS = 60 * 1000;
+const LIVE_LOOKUP_TTL_MISS_MS = 30 * 1000;
+const liveLookupCache = new Map();
+
+function withTimeout(promise, ms) {
+    let timer;
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('lookup timeout')), ms); });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+// Sortable "YYYY-MM-DDTHH:MM:SS" key from the different date/time formats the
+// partner systems return (2026-09-08, 08-09-2026, "1:30 PM" ...). The frontend
+// sorts the timeline with it.
+function toSortKey(date, time) {
+    const d = String(date || '').trim();
+    let y, m, day, mt;
+    if ((mt = d.match(/^(\d{4})-(\d{2})-(\d{2})/))) { y = mt[1]; m = mt[2]; day = mt[3]; }
+    else if ((mt = d.match(/^(\d{2})[-\/](\d{2})[-\/](\d{4})/))) { day = mt[1]; m = mt[2]; y = mt[3]; }
+    if (!y) return '';
+    let hh = '00', mm = '00', ss = '00';
+    const t = String(time || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+    if (t) {
+        let h = parseInt(t[1], 10);
+        const ap = t[4] ? t[4].toUpperCase() : '';
+        if (ap === 'PM' && h < 12) h += 12;
+        if (ap === 'AM' && h === 12) h = 0;
+        hh = String(h).padStart(2, '0'); mm = t[2]; ss = t[3] || '00';
+    }
+    return `${y}-${m}-${day}T${hh}:${mm}:${ss}`;
+}
+
+// Domestic = Pakistan -> Pakistan (cities of Pakistan).
+function isDomesticShipment(origin, destination) {
+    const norm = v => String(v || '').trim().toLowerCase();
+    return norm(origin) === 'pakistan' && norm(destination) === 'pakistan';
+}
+
+// "TRX1350120891" -> "1350120891": the partner systems know the shipment by its
+// plain number, so the TRX prefix has to be dropped to find it there.
+function plainNumberOf(trackingNumber) {
+    const plain = String(trackingNumber || '').trim().replace(/^[A-Za-z]+/, '');
+    return /^\d{6,}$/.test(plain) ? plain : '';
+}
+
+// Looks the shipment's TRX id (with and without the TRX prefix, plus its linked
+// partner number if any) up on SmartCargo/APX and RapidEx at the same time. Never throws: returns
+// { carrier, events:[{date,time,location,status}] (oldest -> newest), details } or null.
+async function lookupLiveCarrierData(stored) {
+    const cacheKey = stored.trackingNumber;
+    const hit = liveLookupCache.get(cacheKey);
+    if (hit && Date.now() < hit.expiresAt) return hit.data;
+
+    const tasks = [];
+    const plainNumber = plainNumberOf(stored.trackingNumber);
+    const apxNumbers = [...new Set([stored.trackingNumber, plainNumber, stored.apxTrackingNumber].filter(Boolean))];
+    apxNumbers.forEach(num => {
+        tasks.push(
+            withTimeout(fetchFromSmartCargo(num), LIVE_LOOKUP_TIMEOUT_MS).then(result => {
+                const d = result && result.success && result.data;
+                if (!d || !Array.isArray(d.trackingStatus) || d.trackingStatus.length === 0) return null;
+                return {
+                    carrier: 'APX',
+                    events: d.trackingStatus.map(e => ({
+                        date: e.statusDate || '',
+                        time: e.statusTime || '',
+                        location: rebrandText(e.location) || 'Processing',
+                        status: rebrandText(e.status) || 'In Transit'
+                    })),
+                    details: d
+                };
+            }).catch(err => { console.log(`ℹ️ Live APX lookup for ${num}: ${err.message}`); return null; })
+        );
+    });
+    [...new Set([stored.trackingNumber, plainNumber].filter(Boolean))].forEach(num => tasks.push(
+        withTimeout(fetchFromRapidEx(num), LIVE_LOOKUP_TIMEOUT_MS).then(r => {
+            if (!r || !r.success || !Array.isArray(r.history) || r.history.length === 0) return null;
+            return {
+                carrier: 'RAPIDEX',
+                // RapidEx lists newest-first; flip to chronological
+                events: [...r.history].reverse().map(h => ({
+                    date: h.date || '',
+                    time: h.time || '',
+                    location: rebrandText(h.location) || 'Processing',
+                    status: rebrandText(h.status) || 'In Transit'
+                })),
+                details: { expectedDeliveryDate: r.milestones && r.milestones.handed_over, weight: r.weight, pieces: r.quantity }
+            };
+        }).catch(err => { console.log(`ℹ️ Live RapidEx lookup for ${num}: ${err.message}`); return null; })
+    ));
+
+    const found = (await Promise.all(tasks)).filter(Boolean);
+    found.sort((a, b) => b.events.length - a.events.length);   // most events wins (APX first on a tie)
+    let best = found[0] || null;
+
+    // Last resort: numbers that are pre-loaded in our own database of real shipments.
+    if (!best && plainNumber && typeof REAL_DATA_DATABASE !== 'undefined' && REAL_DATA_DATABASE[plainNumber]
+        && Array.isArray(REAL_DATA_DATABASE[plainNumber].timeline) && REAL_DATA_DATABASE[plainNumber].timeline.length) {
+        const pre = REAL_DATA_DATABASE[plainNumber];
+        best = {
+            carrier: 'PRELOADED',
+            events: pre.timeline.map(e => ({ date: e.date || '', time: e.time || '', location: e.location || 'Processing', status: e.status || 'In Transit' })),
+            details: { expectedDeliveryDate: pre.deliveryDate, weight: pre.shipmentDetails && pre.shipmentDetails.weight, pieces: pre.shipmentDetails && pre.shipmentDetails.pieces }
+        };
+    }
+    liveLookupCache.set(cacheKey, {
+        data: best,
+        expiresAt: Date.now() + (best ? LIVE_LOOKUP_TTL_HIT_MS : LIVE_LOOKUP_TTL_MISS_MS)
+    });
+    return best;
+}
+
+// Our own events (created / manual status) + the real partner events, with
+// duplicates removed and a reliable sort key, oldest -> newest.
+// When real partner events exist they are the authority: our own "Shipment
+// Created" row is only kept if it really happened BEFORE the first real event
+// (otherwise it would wrongly appear after them), and a manual status row only
+// if it is newer than the last real event.
+function buildStoredTimeline(stored, liveEvents) {
+    const created = new Date(stored.createdAt);
+    const createdDate = created.toISOString().split('T')[0];
+    const createdTime = created.toTimeString().slice(0, 8);
+    const createdKey = toSortKey(createdDate, createdTime);
+
+    const cityOk = c => c && c !== 'N/A';
+    const domestic = isDomesticShipment(stored.origin, stored.destination);
+    const originPlace = domestic && cityOk(stored.shipperCity) ? stored.shipperCity : (stored.origin || 'Pakistan');
+    const destPlace = domestic && cityOk(stored.consigneeCity) ? stored.consigneeCity : (stored.destination || 'Processing');
+
+    const live = (liveEvents || []).map(e => ({ ...e, rawTimeForSort: toSortKey(e.date, e.time) }));
+    const liveKeys = live.map(e => e.rawTimeForSort).filter(Boolean).sort();
+    const firstLive = liveKeys[0] || '';
+    const lastLive = liveKeys[liveKeys.length - 1] || '';
+
+    const local = [];
+    if (!live.length || !firstLive || createdKey <= firstLive) {
+        local.push({ date: createdDate, time: createdTime, location: originPlace, status: 'Shipment Created', rawTimeForSort: createdKey });
+    }
+    if (stored.status && stored.status !== 'Created') {
+        const upd = new Date(stored.updatedAt);
+        const updDate = upd.toISOString().split('T')[0];
+        const updTime = upd.toTimeString().slice(0, 8);
+        const updKey = toSortKey(updDate, updTime);
+        if (!live.length || !lastLive || updKey > lastLive) {
+            local.push({ date: updDate, time: updTime, location: destPlace, status: stored.status, rawTimeForSort: updKey });
+        }
+    }
+
+    const seen = new Set();
+    const merged = [];
+    [...local, ...live].forEach(e => {
+        const key = `${e.date}|${e.time}|${e.status}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        merged.push({ ...e, rawTimeForSort: e.rawTimeForSort || createdKey });
+    });
+    merged.sort((a, b) => (a.rawTimeForSort < b.rawTimeForSort ? -1 : a.rawTimeForSort > b.rawTimeForSort ? 1 : 0));
+    return merged;
+}
 
 async function fetchFromSmartCargo(trackingNumber) {
     const cached = smartCargoResultCache.get(trackingNumber);

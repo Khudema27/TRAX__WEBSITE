@@ -199,20 +199,48 @@ function createParticles() {
 }
 
 // ==================== BACKGROUND ====================
+// PERFORMANCE: the welcome page and the dashboard are fully opaque, so the
+// background photo, the floating particles and the dark overlay behind them
+// are never visible there. We only load/render them while the login/signup
+// screen (which is see-through) is open. This avoids downloading a large
+// remote photo on every visit and removes always-running hidden animations.
+const AUTH_BG_URL = "https://images.unsplash.com/photo-1566576912321-d4a1ef2cf5e7?q=60&w=1280&auto=format";
+
+function setBackdropLayers(visible) {
+    ['dynamicBg', 'particles'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = visible ? '' : 'none';
+    });
+    const overlay = document.querySelector('.bg-overlay-dark');
+    if (overlay) overlay.style.display = visible ? '' : 'none';
+}
+
 function updateBackgroundForWelcome() {
-    document.getElementById('dynamicBg').style.backgroundImage = "url('https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?q=60&w=1280&auto=format')";
+    setBackdropLayers(false);
 }
 
 function updateBackgroundForAuth() {
-    document.getElementById('dynamicBg').style.backgroundImage = "url('https://images.unsplash.com/photo-1566576912321-d4a1ef2cf5e7?q=60&w=1280&auto=format')";
+    setBackdropLayers(true);
+    document.getElementById('dynamicBg').style.backgroundImage = `url('${AUTH_BG_URL}')`;
 }
 
 function updateBackgroundForDashboard() {
-    document.getElementById('dynamicBg').style.backgroundImage = "url('https://images.unsplash.com/photo-1580679568899-8b7cdf224ab6?q=60&w=1280&auto=format')";
+    setBackdropLayers(false);
 }
+
+// Quietly fetch the login-screen photo while the browser is idle, so it
+// appears instantly when the user taps Login (and never delays page load).
+(function preloadAuthBackground() {
+    const load = () => { const img = new Image(); img.decoding = 'async'; img.src = AUTH_BG_URL; };
+    window.addEventListener('load', () => {
+        if ('requestIdleCallback' in window) requestIdleCallback(load, { timeout: 5000 });
+        else setTimeout(load, 3000);
+    });
+})();
 
 // ==================== SCREEN MANAGEMENT ====================
 function showWelcome() {
+    document.documentElement.classList.remove('has-session');
     document.getElementById('welcomeScreen').classList.remove('hide');
     document.getElementById('authScreen').classList.remove('active');
     document.getElementById('dashboard').classList.remove('active');
@@ -220,6 +248,7 @@ function showWelcome() {
 }
 
 function showAuth() {
+    document.documentElement.classList.remove('has-session');
     document.getElementById('welcomeScreen').classList.add('hide');
     document.getElementById('authScreen').classList.add('active');
     document.getElementById('dashboard').classList.remove('active');
@@ -296,9 +325,9 @@ function showToast(message, type = 'error') {
         <div style="display: flex; align-items: center; gap: 12px; background: white; padding: 16px 24px; border-radius: 16px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); border-left: 5px solid ${bgColor}; min-width: 300px; max-width: 500px;">
             <span style="font-size: 24px;">${icon}</span>
             <div>
-                <div style="font-weight: 600; color: #1e293b; font-size: 15px;">${message}</div>
+                <div style="font-weight: 600; color: #17372c; font-size: 15px;">${message}</div>
             </div>
-            <button onclick="this.parentElement.parentElement.remove()" style="background: none; border: none; font-size: 20px; cursor: pointer; color: #94a3b8; margin-left: auto;">&times;</button>
+            <button onclick="this.parentElement.parentElement.remove()" style="background: none; border: none; font-size: 20px; cursor: pointer; color: #8fa89b; margin-left: auto;">&times;</button>
         </div>
     `;
     
@@ -685,19 +714,19 @@ function displayTrackingInfo(shipment, resultDiv) {
     let cnDisplay = '';
     if (shipment.customerCNumber) {
         cnDisplay = `
-            <div style="margin-top: 8px; font-size: 13px; color: #64748b; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span style="font-weight: 600; color: #102b46;">Customer C/N:</span>
-                <span style="background: #f1f5f9; padding: 2px 12px; border-radius: 4px; font-family: monospace; font-weight: 600; color: #1e293b;">${escapeHtml(shipment.customerCNumber)}</span>
-                <span style="font-size: 11px; color: #94a3b8;">(Give this to customer for tracking)</span>
+            <div style="margin-top: 8px; font-size: 13px; color: #5d7367; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-weight: 600; color: #0b3d2a;">Customer C/N:</span>
+                <span style="background: #f1f7f4; padding: 2px 12px; border-radius: 4px; font-family: monospace; font-weight: 600; color: #17372c;">${escapeHtml(shipment.customerCNumber)}</span>
+                <span style="font-size: 11px; color: #8fa89b;">(Give this to customer for tracking)</span>
             </div>
         `;
     }
     if (shipment.rapidexId) {
         cnDisplay += `
-            <div style="margin-top: 8px; font-size: 13px; color: #64748b; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <span style="font-weight: 600; color: #102b46;">ROUTE3 ID:</span>
+            <div style="margin-top: 8px; font-size: 13px; color: #5d7367; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span style="font-weight: 600; color: #0b3d2a;">ROUTE3 ID:</span>
                 <span style="background: #eaf7f0; padding: 2px 12px; border-radius: 4px; font-family: monospace; font-weight: 600; color: #138553;">${escapeHtml(shipment.rapidexId)}</span>
-                <span style="font-size: 11px; color: #94a3b8;">(Also trackable with this number)</span>
+                <span style="font-size: 11px; color: #8fa89b;">(Also trackable with this number)</span>
             </div>
         `;
     }
@@ -706,7 +735,7 @@ function displayTrackingInfo(shipment, resultDiv) {
     let searchInfo = '';
     if (shipment.searchedWith) {
         searchInfo = `
-            <div style="font-size: 11px; color: #94a3b8; margin-top: 4px;">
+            <div style="font-size: 11px; color: #8fa89b; margin-top: 4px;">
                 <i class="fas fa-info-circle"></i> Searched with: ${escapeHtml(brandSafe(shipment.searchedWith))}
             </div>
         `;
@@ -907,11 +936,11 @@ function generateShipmentHTML(shipmentData) {
                 font-family: 'Inter', -apple-system, sans-serif;
                 background: #e8ede9;
                 background-image: radial-gradient(circle at 20% 10%, #dcf3e6 0%, transparent 45%),
-                                   radial-gradient(circle at 85% 90%, #d9ecf5 0%, transparent 45%);
+                                   radial-gradient(circle at 85% 90%, #d7efe3 0%, transparent 45%);
                 display: flex;
                 justify-content: center;
                 padding: 36px 16px;
-                color: #1e293b;
+                color: #17372c;
                 -webkit-font-smoothing: antialiased;
             }
             .label-container {
@@ -1009,7 +1038,7 @@ function generateShipmentHTML(shipmentData) {
             .body-inner { padding: 24px 30px 26px; }
 
             .tracking-block {
-                background: linear-gradient(135deg, #f0fdf7 0%, #f8fafc 100%);
+                background: linear-gradient(135deg, #f0fdf7 0%, #f7fbf9 100%);
                 border: 1.5px solid #d1f5e3;
                 border-radius: 16px;
                 padding: 18px 20px 15px;
@@ -1042,7 +1071,7 @@ function generateShipmentHTML(shipmentData) {
             .tracking-number .caption {
                 font-size: 9.5px;
                 font-weight: 600;
-                color: #64748b;
+                color: #5d7367;
                 text-transform: uppercase;
                 letter-spacing: 1.4px;
                 margin-top: 5px;
@@ -1068,21 +1097,21 @@ function generateShipmentHTML(shipmentData) {
                 text-align: center;
                 margin: 14px 0 4px;
                 padding: 11px;
-                background: #eff6ff;
+                background: #eef9f3;
                 border-radius: 14px;
-                border: 1px solid #bfdbfe;
+                border: 1px solid #bfe9d4;
             }
             .cn-block .cn-num {
                 font-family: 'JetBrains Mono', monospace;
                 font-size: 15px;
                 font-weight: 700;
-                color: #1d4ed8;
+                color: #138553;
                 letter-spacing: 1.4px;
             }
             .cn-block .caption {
                 font-size: 9px;
                 font-weight: 600;
-                color: #64748b;
+                color: #5d7367;
                 text-transform: uppercase;
                 letter-spacing: 0.8px;
                 margin-top: 3px;
@@ -1109,8 +1138,8 @@ function generateShipmentHTML(shipmentData) {
                 display: flex;
                 align-items: center;
                 gap: 14px;
-                background: #f8fafc;
-                border: 1px solid #f1f5f9;
+                background: #f7fbf9;
+                border: 1px solid #f1f7f4;
                 border-radius: 16px;
                 padding: 14px 18px;
                 margin-bottom: 18px;
@@ -1124,7 +1153,7 @@ function generateShipmentHTML(shipmentData) {
             }
             .route-point .tag {
                 font-size: 8.5px;
-                color: #94a3b8;
+                color: #8fa89b;
                 text-transform: uppercase;
                 letter-spacing: 1px;
                 font-weight: 600;
@@ -1139,7 +1168,7 @@ function generateShipmentHTML(shipmentData) {
             .route-line .dots {
                 flex: 1;
                 height: 0;
-                border-top: 2px dashed #cbd5e1;
+                border-top: 2px dashed #cfdcd5;
             }
             .route-line .plane {
                 color: #10b981;
@@ -1157,12 +1186,12 @@ function generateShipmentHTML(shipmentData) {
             .info-card {
                 border-radius: 15px;
                 padding: 14px 16px;
-                background: #fafbfc;
-                border: 1px solid #eef1f4;
+                background: #f9fcfa;
+                border: 1px solid #edf3ef;
                 border-left: 3px solid #10b981;
-                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+                box-shadow: 0 1px 2px rgba(11, 51, 38, 0.03);
             }
-            .info-card.consignee { border-left-color: #2563eb; }
+            .info-card.consignee { border-left-color: #20a66a; }
             .info-card .card-title {
                 display: flex;
                 align-items: center;
@@ -1171,15 +1200,15 @@ function generateShipmentHTML(shipmentData) {
                 font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 1.1px;
-                color: #64748b;
+                color: #5d7367;
                 margin-bottom: 8px;
             }
             .info-card .card-title i { color: #10b981; font-size: 10px; }
-            .info-card.consignee .card-title i { color: #2563eb; }
-            .info-card .name { font-size: 13.5px; font-weight: 700; color: #1e293b; margin-bottom: 3px; }
-            .info-card .line { font-size: 11px; color: #64748b; line-height: 1.5; }
-            .info-card .contact { font-size: 11px; color: #475569; margin-top: 6px; font-weight: 600; }
-            .info-card .contact i { color: #94a3b8; margin-right: 4px; width: 11px; }
+            .info-card.consignee .card-title i { color: #20a66a; }
+            .info-card .name { font-size: 13.5px; font-weight: 700; color: #17372c; margin-bottom: 3px; }
+            .info-card .line { font-size: 11px; color: #5d7367; line-height: 1.5; }
+            .info-card .contact { font-size: 11px; color: #3f594d; margin-top: 6px; font-weight: 600; }
+            .info-card .contact i { color: #8fa89b; margin-right: 4px; width: 11px; }
 
             .stats-row {
                 display: grid;
@@ -1199,8 +1228,8 @@ function generateShipmentHTML(shipmentData) {
             .stat-box .lbl { font-size: 8.5px; text-transform: uppercase; letter-spacing: 0.9px; color: rgba(255,255,255,0.72); margin-top: 2px; font-weight: 600; }
 
             .detail-card {
-                background: #fafbfc;
-                border: 1px solid #eef1f4;
+                background: #f9fcfa;
+                border: 1px solid #edf3ef;
                 border-radius: 15px;
                 padding: 14px 16px;
                 margin-bottom: 16px;
@@ -1210,7 +1239,7 @@ function generateShipmentHTML(shipmentData) {
                 font-weight: 700;
                 text-transform: uppercase;
                 letter-spacing: 1.1px;
-                color: #64748b;
+                color: #5d7367;
                 margin-bottom: 8px;
             }
             .detail-row {
@@ -1218,11 +1247,11 @@ function generateShipmentHTML(shipmentData) {
                 justify-content: space-between;
                 padding: 5px 0;
                 font-size: 11.5px;
-                border-bottom: 1px dashed #eef1f4;
+                border-bottom: 1px dashed #edf3ef;
             }
             .detail-row:last-child { border-bottom: none; }
-            .detail-row .k { color: #94a3b8; font-weight: 600; }
-            .detail-row .v { color: #1e293b; font-weight: 600; text-align: right; }
+            .detail-row .k { color: #8fa89b; font-weight: 600; }
+            .detail-row .v { color: #17372c; font-weight: 600; text-align: right; }
 
             .signature-row {
                 display: grid;
@@ -1231,10 +1260,10 @@ function generateShipmentHTML(shipmentData) {
                 margin: 22px 0 6px;
             }
             .signature-box {
-                border-top: 1.5px solid #cbd5e1;
+                border-top: 1.5px solid #cfdcd5;
                 padding-top: 7px;
                 font-size: 9px;
-                color: #94a3b8;
+                color: #8fa89b;
                 text-align: center;
                 letter-spacing: 0.5px;
                 font-weight: 600;
@@ -1246,12 +1275,12 @@ function generateShipmentHTML(shipmentData) {
                 flex-wrap: wrap;
                 gap: 6px;
                 font-size: 9px;
-                color: #94a3b8;
+                color: #8fa89b;
                 padding-top: 12px;
                 margin-top: 10px;
-                border-top: 1px solid #eef1f4;
+                border-top: 1px solid #edf3ef;
             }
-            .meta-footer strong { color: #475569; }
+            .meta-footer strong { color: #3f594d; }
 
             .terms-section {
                 margin-top: 10px;
@@ -1685,8 +1714,8 @@ function loadTrackedHistoryPage() {
                         <span class="status-badge">${escapeHtml(shipment.latestStatus)}</span>
                     </div>
                     ${hasCN ? `
-                    <div class="tracked-location" style="color: #2953a6;">
-                        <i class="fas fa-id-card" style="color:#2953a6;"></i> C/N: ${escapeHtml(hasCN)}
+                    <div class="tracked-location" style="color: #138553;">
+                        <i class="fas fa-id-card" style="color:#138553;"></i> C/N: ${escapeHtml(hasCN)}
                     </div>
                     ` : ''}
                     <div class="tracked-location">
@@ -1933,6 +1962,9 @@ async function createShipment(event) {
     const quantity = document.getElementById('quantity')?.value;
     const originCountry = document.getElementById('originCountry')?.value || 'Pakistan';
     const destinationCountry = document.getElementById('destinationCountry')?.value || 'International';
+    const isDomestic = originCountry === 'Pakistan' && destinationCountry === 'Pakistan';
+    const shipperCity = isDomestic ? 'Rawalpindi' : '';
+    const consigneeCity = isDomestic ? (document.getElementById('consigneeCitySelect')?.value || '') : '';
     const serviceType = document.getElementById('serviceType')?.value === 'Express' ? 'Express' : 'Standard';
     const dims = readDimensions();
     const shippingAmountRaw = (document.getElementById('shippingAmount')?.value || '').trim();
@@ -1941,6 +1973,11 @@ async function createShipment(event) {
 
     if (!shipperName || !consigneeName || !description) {
         showToast('Please fill required fields', 'error');
+        return;
+    }
+
+    if (isDomestic && !consigneeCity) {
+        showToast('Please select the receiver city', 'error');
         return;
     }
 
@@ -1973,6 +2010,8 @@ async function createShipment(event) {
             height: dims.valid ? dims.h : undefined,
             origin: originCountry,
             destination: destinationCountry,
+            shipperCity: shipperCity || undefined,
+            consigneeCity: consigneeCity || undefined,
             apxTrackingNumber: apxTrackingNumber || undefined
         });
         
@@ -2012,6 +2051,8 @@ async function createShipment(event) {
                 volumetricWeight: dims.valid ? Number(dims.volumetric.toFixed(2)) : null,
                 origin: originCountry,
                 destination: destinationCountry,
+                shipperCity: shipperCity || 'N/A',
+                consigneeCity: consigneeCity || 'N/A',
                 createdDate: new Date().toISOString(),
                 createdBy: currentUser?.email || 'N/A',
                 reference: 'SHIP-' + Date.now().toString().slice(-6),
@@ -2041,8 +2082,8 @@ function showPrintOptionModal(shipmentData) {
                 </div>
                 <div class="modal-body">
                     <div style="background: #eaf7f0; border-radius: 20px; padding: 24px; margin-bottom: 24px;">
-                        <div style="font-size: 14px; color: #64748b;">Tracking ID</div>
-                        <div style="font-size: 28px; font-weight: 800; color: #102b46; letter-spacing: 2px; margin: 4px 0;">${shipmentData.trackingNumber}</div>
+                        <div style="font-size: 14px; color: #5d7367;">Tracking ID</div>
+                        <div style="font-size: 28px; font-weight: 800; color: #0b3d2a; letter-spacing: 2px; margin: 4px 0;">${shipmentData.trackingNumber}</div>
                         ${(shipmentData.apxSynced || shipmentData.apxSyncStatus === 'verification_failed') ? `
                         <div class="apx-sync-badge ${shipmentData.apxSynced ? 'synced' : 'pending'}" style="margin-top: 14px;">
                             <i class="fas ${shipmentData.apxSynced ? 'fa-check-circle' : 'fa-triangle-exclamation'}"></i>
@@ -2052,18 +2093,18 @@ function showPrintOptionModal(shipmentData) {
                     </div>
                     
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; text-align: left;">
-                        <div style="background: #f8fafc; padding: 12px 16px; border-radius: 12px;">
-                            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Shipper</div>
-                            <div style="font-weight: 600; color: #102b46;">${escapeHtml(shipmentData.shipperName)}</div>
+                        <div style="background: #f7fbf9; padding: 12px 16px; border-radius: 12px;">
+                            <div style="font-size: 11px; color: #8fa89b; text-transform: uppercase; font-weight: 600;">Shipper</div>
+                            <div style="font-weight: 600; color: #0b3d2a;">${escapeHtml(shipmentData.shipperName)}</div>
                         </div>
-                        <div style="background: #f8fafc; padding: 12px 16px; border-radius: 12px;">
-                            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; font-weight: 600;">Consignee</div>
-                            <div style="font-weight: 600; color: #102b46;">${escapeHtml(shipmentData.consigneeName)}</div>
+                        <div style="background: #f7fbf9; padding: 12px 16px; border-radius: 12px;">
+                            <div style="font-size: 11px; color: #8fa89b; text-transform: uppercase; font-weight: 600;">Consignee</div>
+                            <div style="font-weight: 600; color: #0b3d2a;">${escapeHtml(shipmentData.consigneeName)}</div>
                         </div>
                     </div>
                     
                     <div style="display: flex; gap: 12px; flex-direction: column;">
-                        <button onclick="closePrintOptionModal(); printShipmentLabel(${JSON.stringify(shipmentData).replace(/"/g, '&quot;')})" class="btn-primary" style="display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; background: linear-gradient(135deg, #2563eb, #1d4ed8);">
+                        <button onclick="closePrintOptionModal(); printShipmentLabel(${JSON.stringify(shipmentData).replace(/"/g, '&quot;')})" class="btn-primary" style="display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; background: linear-gradient(135deg, #20a66a, #138553);">
                             <i class="fas fa-file-pdf"></i> Save as PDF
                         </button>
                         <button onclick="closePrintOptionModal()" class="btn-secondary">Close</button>
@@ -2232,6 +2273,74 @@ function updateVolumetricWeight() {
     }
 }
 
+// ==================== DOMESTIC SHIPMENT (PAKISTAN CITIES) ====================
+// Domestic = Pakistan -> Pakistan. Sender city is always Rawalpindi; the
+// receiver city can be any city below. The city picker only shows up when
+// both "Shipping From" and "Shipping To" are Pakistan.
+const PAKISTAN_CITIES = [
+    "Abbottabad","Attock","Badin","Bahawalnagar","Bahawalpur","Bannu","Bhakkar","Burewala","Chakwal","Charsadda",
+    "Chiniot","Chitral","Dadu","Dera Ghazi Khan","Dera Ismail Khan","Faisalabad","Gilgit","Gojra","Gujranwala","Gujrat",
+    "Gwadar","Hafizabad","Haripur","Hyderabad","Islamabad","Jacobabad","Jhang","Jhelum","Kamoke","Karachi",
+    "Kasur","Khairpur","Khanewal","Khuzdar","Kohat","Kotri","Lahore","Larkana","Lodhran","Mandi Bahauddin",
+    "Mansehra","Mardan","Mingora","Mirpur (AJK)","Mirpur Khas","Multan","Murree","Muzaffarabad","Muzaffargarh","Nawabshah",
+    "Nowshera","Okara","Pakpattan","Peshawar","Quetta","Rahim Yar Khan","Rawalpindi","Sadiqabad","Sahiwal","Sargodha",
+    "Sheikhupura","Sialkot","Skardu","Sukkur","Swabi","Taxila","Turbat","Vehari","Wah Cantt","Wazirabad"
+];
+
+// Domestic = both "Shipping From" and "Shipping To" are Pakistan.
+// The two dropdowns are never changed or locked; the Receiver City picker
+// simply appears underneath when both are Pakistan.
+function isDomesticRoute() {
+    return document.getElementById('originCountry')?.value === 'Pakistan'
+        && document.getElementById('destinationCountry')?.value === 'Pakistan';
+}
+
+function updateDomesticCityRow() {
+    const row = document.getElementById('domesticCityRow');
+    if (row) row.style.display = isDomesticRoute() ? 'grid' : 'none';
+    syncDomesticChip();
+}
+
+function syncDomesticChip() {
+    const chip = document.getElementById('domesticChipCity');
+    const city = document.getElementById('consigneeCitySelect')?.value || '';
+    if (!chip) return;
+    chip.textContent = city || 'Select receiver city';
+    chip.style.color = city ? '#14573b' : '#8aa496';
+}
+
+function setupDomesticCityRow() {
+    const routeRow = document.querySelector('#shipmentForm .country-row');
+    if (routeRow && !document.getElementById('domesticCityRow')) {
+        const wrap = document.createElement('div');
+        wrap.id = 'domesticCityRow';
+        wrap.className = 'form-row';               // same styling as the rest of the form
+        wrap.style.gridTemplateColumns = '1fr';
+        wrap.style.display = 'none';
+        wrap.innerHTML = `
+            <div class="country-select-wrap">
+                <label for="consigneeCitySelect"><i class="fas fa-building" style="color:#20a66a;"></i> Receiver City</label>
+                <select id="consigneeCitySelect">
+                    <option value="">Select receiver city</option>
+                    ${PAKISTAN_CITIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+                </select>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid #bfe8d3; background:#eefaf3; border-radius:10px; font-size:13px; color:#14573b;">
+                <i class="fas fa-location-dot" style="color:#20a66a;"></i>
+                <span style="font-weight:700;">Rawalpindi</span>
+                <i class="fas fa-arrow-right" style="color:#20a66a; font-size:12px;"></i>
+                <span id="domesticChipCity" style="font-weight:700; color:#8aa496;">Select receiver city</span>
+                <span style="margin-left:auto; font-size:11px; font-weight:700; letter-spacing:0.5px; text-transform:uppercase; color:#20a66a;">Domestic</span>
+            </div>`;
+        routeRow.insertAdjacentElement('afterend', wrap);
+        ['originCountry', 'destinationCountry'].forEach(id => {
+            document.getElementById(id)?.addEventListener('change', updateDomesticCityRow);
+        });
+        document.getElementById('consigneeCitySelect')?.addEventListener('change', syncDomesticChip);
+    }
+    updateDomesticCityRow();
+}
+
 function swapCountries() {
     const originSel = document.getElementById('originCountry');
     const destSel = document.getElementById('destinationCountry');
@@ -2239,6 +2348,7 @@ function swapCountries() {
     const temp = originSel.value;
     originSel.value = destSel.value;
     destSel.value = temp;
+    updateDomesticCityRow();
 }
 
 // ==================== MODALS ====================
@@ -2246,6 +2356,7 @@ function openShipmentModal() {
     const modal = document.getElementById('shipmentModal');
     if (modal) {
         populateCountrySelects();
+        setupDomesticCityRow();
         selectServiceType('Standard');
         modal.classList.add('active');
         document.body.style.overflow = 'hidden';
@@ -2385,3 +2496,206 @@ window.printShipmentFromHistory = printShipmentFromHistory;
 window.printCurrentShipment = printCurrentShipment;
 window.showPrintOptionModal = showPrintOptionModal;
 window.closePrintOptionModal = closePrintOptionModal;
+
+
+// ==================== BROWSER BACK / FORWARD BUTTON SUPPORT ====================
+// Every screen (welcome, login/signup, dashboard page) is remembered in the
+// browser history, so the Back button returns to the previous screen of the
+// site instead of leaving it. Nothing else in the app is changed: the
+// existing show/load functions are wrapped, never replaced.
+(function setupBackButtonNavigation() {
+    let restoring = false;
+
+    function currentAppState() {
+        const dash = document.getElementById('dashboard');
+        const auth = document.getElementById('authScreen');
+        if (dash && dash.classList.contains('active')) {
+            const activeBtn = document.querySelector('.nav-btn.active');
+            return { app: 'route3', screen: 'dashboard', page: (activeBtn && activeBtn.dataset.page) || 'profile' };
+        }
+        if (auth && auth.classList.contains('active')) {
+            const signup = document.getElementById('signupForm');
+            return { app: 'route3', screen: 'auth', tab: signup && signup.classList.contains('active') ? 'signup' : 'login' };
+        }
+        return { app: 'route3', screen: 'welcome' };
+    }
+
+    function sameState(a, b) {
+        return !!a && !!b && a.screen === b.screen && (a.page || '') === (b.page || '') && (a.tab || '') === (b.tab || '');
+    }
+
+    function ownState() {
+        const st = window.history.state;
+        return st && st.app === 'route3' ? st : null;
+    }
+
+    // Called after every screen change.
+    function record() {
+        if (restoring) return;
+        const next = currentAppState();
+        const prev = ownState();
+        if (sameState(prev, next)) return;
+        const stillLoading = document.readyState !== 'complete';
+        const replace = stillLoading
+            || (!prev && next.screen === 'welcome')
+            || (prev && prev.screen === 'auth' && (next.screen === 'auth' || next.screen === 'dashboard'));
+        try {
+            if (replace) window.history.replaceState(next, '');
+            else window.history.pushState(next, '');
+        } catch (e) { /* history unavailable: ignore */ }
+    }
+
+    function closeOpenModals() {
+        ['closePrintOptionModal', 'closeRateModal', 'closeSupportModal', 'closeReceiptModal', 'closeShipmentModal'].forEach(function (name) {
+            try { if (typeof window[name] === 'function') window[name](); } catch (e) { /* ignore */ }
+        });
+    }
+
+    function applyState(st) {
+        restoring = true;
+        try {
+            closeOpenModals();
+            const loggedIn = !!(authToken && currentUser);
+            if (st.screen === 'dashboard') {
+                if (!loggedIn) {
+                    showWelcome();
+                    window.history.replaceState({ app: 'route3', screen: 'welcome' }, '');
+                    return;
+                }
+                const buttons = Array.prototype.slice.call(document.querySelectorAll('.nav-btn'));
+                const target = buttons.filter(function (b) { return b.dataset.page === st.page; })[0] || buttons[0];
+                buttons.forEach(function (b) { b.classList.toggle('active', b === target); });
+                showDashboard();
+            } else if (st.screen === 'auth') {
+                if (loggedIn) {
+                    showDashboard();
+                    window.history.replaceState(currentAppState(), '');
+                    return;
+                }
+                showAuth();
+                setAuthView(st.tab || 'login');
+            } else {
+                showWelcome();
+            }
+        } finally {
+            restoring = false;
+        }
+    }
+
+    // Tag the very first history entry as the welcome screen.
+    if (!ownState()) {
+        try { window.history.replaceState({ app: 'route3', screen: 'welcome' }, ''); } catch (e) { /* ignore */ }
+    }
+
+    // Record a history entry whenever the app switches screen.
+    ['showWelcome', 'showAuth', 'setAuthView', 'showDashboard'].forEach(function (name) {
+        const original = window[name];
+        if (typeof original !== 'function') return;
+        window[name] = function () {
+            const result = original.apply(this, arguments);
+            record();
+            return result;
+        };
+    });
+
+    // ...and whenever a dashboard page is opened from the sidebar.
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.nav-btn').forEach(function (btn) {
+            btn.addEventListener('click', record);
+        });
+    });
+
+    // Back / Forward buttons.
+    window.addEventListener('popstate', function (event) {
+        const st = event.state && event.state.app === 'route3' ? event.state : { screen: 'welcome' };
+        applyState(st);
+    });
+})();
+
+// ==================== WELCOME PAGE: SCROLL EFFECTS ====================
+// Content fades/slides in as the visitor scrolls, a thin progress bar shows how far
+// they have scrolled, the header gets a shadow, and the nav highlights the section
+// being viewed. Without IntersectionObserver (or with "reduce motion" on) everything
+// simply stays visible.
+(function setupWelcomeScrollEffects() {
+    function init() {
+        const screen = document.getElementById('welcomeScreen');
+        if (!screen) return;
+
+        // --- progress bar + header shadow ---
+        const header = screen.querySelector('.wc-header');
+        if (header) {
+            const bar = document.createElement('div');
+            bar.className = 'wc-progress';
+            header.appendChild(bar);
+            let ticking = false;
+            const update = function () {
+                ticking = false;
+                const max = screen.scrollHeight - screen.clientHeight;
+                bar.style.transform = 'scaleX(' + (max > 0 ? Math.min(1, screen.scrollTop / max) : 0) + ')';
+                header.classList.toggle('wc-scrolled', screen.scrollTop > 8);
+                const cue = screen.querySelector('.wc-scroll-cue');
+                if (cue) cue.classList.toggle('wc-cue-hide', screen.scrollTop > 60);
+            };
+            screen.addEventListener('scroll', function () {
+                if (!ticking) { ticking = true; window.requestAnimationFrame(update); }
+            }, { passive: true });
+            update();
+        }
+
+        if (!('IntersectionObserver' in window)) return;
+
+        // --- highlight the nav link of the section in view ---
+        const links = Array.prototype.slice.call(screen.querySelectorAll('.wc-nav a[href^="#wc"]'));
+        const sections = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); });
+        const spy = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                if (!entry.isIntersecting) return;
+                links.forEach(function (a, i) { a.classList.toggle('active', sections[i] === entry.target); });
+            });
+        }, { rootMargin: '-45% 0px -50% 0px' });
+        sections.forEach(function (s) { if (s) spy.observe(s); });
+
+        // --- reveal on scroll (fade-only when the visitor prefers reduced motion) ---
+        screen.classList.add('wc-js');
+        const groups = [
+            ['.wc-trust > div', 'up', 0.1],
+            ['.wc-section-heading > *', 'up', 0.08],
+            ['.wc-service-card', 'up', 0.14],
+            ['.wc-note', 'fade', 0],
+            ['.wc-tracking-copy', 'left', 0],
+            ['.wc-tracking-form', 'right', 0.1],
+            ['#welcomeTrackResult', 'up', 0],
+            ['.wc-contact-panel', 'zoom', 0],
+            ['.wc-footer', 'fade', 0]
+        ];
+        const items = [];
+        groups.forEach(function (g) {
+            Array.prototype.forEach.call(screen.querySelectorAll(g[0]), function (el, i) {
+                el.classList.add('wc-reveal');
+                el.setAttribute('data-reveal', g[1]);
+                el.style.setProperty('--wc-delay', (i * g[2]).toFixed(2) + 's');
+                items.push(el);
+            });
+        });
+
+        const io = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                if (!entry.isIntersecting) return;
+                const el = entry.target;
+                io.unobserve(el);
+                el.classList.add('wc-in');
+                // once it has settled, drop the helper classes so hover effects are untouched
+                const delay = parseFloat(el.style.getPropertyValue('--wc-delay')) || 0;
+                window.setTimeout(function () {
+                    el.classList.remove('wc-reveal', 'wc-in');
+                    el.removeAttribute('data-reveal');
+                    el.style.removeProperty('--wc-delay');
+                }, (delay + 1.2) * 1000);
+            });
+        }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
+        items.forEach(function (el) { io.observe(el); });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+})();
