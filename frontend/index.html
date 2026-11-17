@@ -435,6 +435,65 @@
                     </div>
                 </div>
 
+                <div class="form-section">
+                    <h4><i class="fas fa-file-invoice-dollar"></i> Charges, Insurance &amp; Payment</h4>
+
+                    <div class="field-block">
+                        <label class="field-label" for="packagingCharges"><i class="fas fa-box-open"></i> Packaging Charges</label>
+                        <div class="amount-field">
+                            <i class="fas fa-coins amount-icon"></i>
+                            <input type="number" id="packagingCharges" placeholder="Enter packaging charges (optional)" min="0" step="any" inputmode="decimal" oninput="updateChargesSummary()">
+                        </div>
+                    </div>
+
+                    <div class="field-block">
+                        <label class="field-label"><i class="fas fa-shield-halved"></i> Insurance <span class="field-hint">2% of declared value</span></label>
+                        <input type="hidden" id="insuranceRequired" value="No">
+                        <div class="service-options">
+                            <button type="button" class="service-option active" data-insurance="No" onclick="selectInsurance('No')">
+                                <span class="service-icon"><i class="fas fa-ban"></i></span>
+                                <span class="service-text"><strong>No Insurance</strong><small>Ship without cover</small></span>
+                                <i class="fas fa-circle-check service-check"></i>
+                            </button>
+                            <button type="button" class="service-option" data-insurance="Yes" onclick="selectInsurance('Yes')">
+                                <span class="service-icon"><i class="fas fa-shield-halved"></i></span>
+                                <span class="service-text"><strong>Insure Shipment</strong><small>Charged at 2%</small></span>
+                                <i class="fas fa-circle-check service-check"></i>
+                            </button>
+                        </div>
+                        <div id="declaredValueBox" style="display:none; margin-top:12px;">
+                            <div class="amount-field">
+                                <i class="fas fa-coins amount-icon"></i>
+                                <input type="number" id="declaredValue" placeholder="Declared value to insure" min="0" step="any" inputmode="decimal" oninput="updateChargesSummary()">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="field-block">
+                        <label class="field-label"><i class="fas fa-wallet"></i> Payment Mode</label>
+                        <input type="hidden" id="paymentMode" value="Cash">
+                        <div class="service-options">
+                            <button type="button" class="service-option active" data-pay="Cash" onclick="selectPaymentMode('Cash')">
+                                <span class="service-icon"><i class="fas fa-money-bill-wave"></i></span>
+                                <span class="service-text"><strong>Cash</strong><small>Paid in cash</small></span>
+                                <i class="fas fa-circle-check service-check"></i>
+                            </button>
+                            <button type="button" class="service-option" data-pay="Online" onclick="selectPaymentMode('Online')">
+                                <span class="service-icon"><i class="fas fa-credit-card"></i></span>
+                                <span class="service-text"><strong>Online</strong><small>Paid online</small></span>
+                                <i class="fas fa-circle-check service-check"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="field-block">
+                        <label class="field-label" for="specialInstructions"><i class="fas fa-pen-to-square"></i> Special Instructions</label>
+                        <input type="text" id="specialInstructions" maxlength="300" placeholder="e.g. Allow to open, handle with care" style="width:100%; padding:11px 14px; border:1px solid #e1ebe5; background:#f7f9f9; border-radius:10px;">
+                    </div>
+
+                    <div id="chargesSummary" class="charges-summary"></div>
+                </div>
+
                 <div class="form-actions">
                     <button type="button" id="cancelShipmentBtn" class="btn-secondary">Cancel</button>
                     <button type="submit" class="btn-primary">Create Shipment</button>

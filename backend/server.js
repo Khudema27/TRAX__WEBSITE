@@ -171,6 +171,14 @@ const StoredShipmentSchema = new mongoose.Schema({
     volumetricWeight: { type: Number, default: null },
     // Shipping amount entered manually by the user at booking time
     shippingAmount: { type: Number, default: null },
+    // ---- Charges / insurance / payment (printed on the slip) ----
+    packagingCharges: { type: Number, default: 0 },
+    insuranceRequired: { type: Boolean, default: false },
+    declaredValue: { type: Number, default: 0 },
+    insuranceCharges: { type: Number, default: 0 },   // INSURANCE_RATE (2%) of declaredValue when insured
+    totalAmount: { type: Number, default: null },     // service + packaging + insurance
+    paymentMode: { type: String, default: 'Cash' },   // Cash | Online
+    specialInstructions: { type: String, default: '' },
     origin: { type: String, default: 'Pakistan' },
     destination: { type: String, default: 'International' },
     status: { type: String, default: 'Created' },
@@ -417,6 +425,10 @@ function generateRapidexId() {
 }
 
 // ==================== UPDATED CREATE SHIPMENT - WITH C/N NUMBER ====================
+// Insurance is charged at 2% of the declared value.
+const INSURANCE_RATE = 0.02;
+const roundMoney = n => Math.round(n * 100) / 100;
+
 app.post('/api/auth/create-shipment', authenticate, [
     body('shipperName').notEmpty().withMessage('Shipper name is required'),
     body('consigneeName').notEmpty().withMessage('Consignee name is required'),
@@ -445,6 +457,11 @@ app.post('/api/auth/create-shipment', authenticate, [
             quantity,
             service,
             shippingAmount,
+            packagingCharges,
+            insuranceRequired,
+            declaredValue,
+            paymentMode,
+            specialInstructions,
             length,
             width,
             height,
@@ -458,6 +475,22 @@ app.post('/api/auth/create-shipment', authenticate, [
         const amountNum = (shippingAmount === undefined || shippingAmount === null || shippingAmount === '') ? null : Number(shippingAmount);
         const amountOk = amountNum !== null && Number.isFinite(amountNum) && amountNum >= 0;
         const dimsOk = [dimL, dimW, dimH].every(n => Number.isFinite(n) && n > 0 && n <= 100000);
+
+        // ---- Packaging, insurance (2% of declared value), total, payment mode ----
+        const isBlank = v => v === undefined || v === null || v === '';
+        const packagingNum = isBlank(packagingCharges) ? 0 : Number(packagingCharges);
+        if (!Number.isFinite(packagingNum) || packagingNum < 0) {
+            return res.status(400).json({ error: 'Please enter a valid Packaging Charges amount', success: false });
+        }
+        const insured = insuranceRequired === true || ['yes', 'true', '1'].includes(String(insuranceRequired).toLowerCase());
+        const declaredNum = isBlank(declaredValue) ? 0 : Number(declaredValue);
+        if (insured && (!Number.isFinite(declaredNum) || declaredNum <= 0)) {
+            return res.status(400).json({ error: 'Please enter the declared value to be insured', success: false });
+        }
+        const insuranceNum = insured ? roundMoney(declaredNum * INSURANCE_RATE) : 0;
+        const totalNum = roundMoney((amountOk ? amountNum : 0) + packagingNum + insuranceNum);
+        const payMode = String(paymentMode || '').toLowerCase() === 'online' ? 'Online' : 'Cash';
+        const instructions = String(specialInstructions || '').trim().slice(0, 300);
 
         // Generate Tracking Number: TRX + timestamp + random
         const trackingNumber = 'TRX' + Date.now().toString().slice(-8) + Math.floor(Math.random() * 100).toString().padStart(2, '0');
@@ -493,6 +526,13 @@ app.post('/api/auth/create-shipment', authenticate, [
             pieces: quantity || '1',
             service: String(service || '').toLowerCase() === 'express' ? 'Express' : 'Standard',
             ...(amountOk ? { shippingAmount: amountNum } : {}),
+            packagingCharges: roundMoney(packagingNum),
+            insuranceRequired: insured,
+            declaredValue: insured ? roundMoney(declaredNum) : 0,
+            insuranceCharges: insuranceNum,
+            totalAmount: totalNum,
+            paymentMode: payMode,
+            specialInstructions: instructions,
             ...(dimsOk ? { length: dimL, width: dimW, height: dimH, volumetricWeight: Math.round((dimL * dimW * dimH / 5000) * 100) / 100 } : {}),
             origin: origin || 'Pakistan',
             destination: destination || 'International',
@@ -558,6 +598,13 @@ app.post('/api/auth/create-shipment', authenticate, [
             apxSyncStatus: storedShipment.apxSyncStatus,
             apxSyncMessage: storedShipment.apxSyncMessage,
             apxTrackingNumber: storedShipment.apxTrackingNumber,
+            packagingCharges: storedShipment.packagingCharges,
+            insuranceRequired: storedShipment.insuranceRequired,
+            declaredValue: storedShipment.declaredValue,
+            insuranceCharges: storedShipment.insuranceCharges,
+            totalAmount: storedShipment.totalAmount,
+            paymentMode: storedShipment.paymentMode,
+            specialInstructions: storedShipment.specialInstructions,
             message: 'Shipment created successfully!'
         });
     } catch (error) {
@@ -943,6 +990,13 @@ app.get('/api/shipment/:trackingNumber', authenticate, async (req, res) => {
                 height: shipment.height || null,
                 volumetricWeight: shipment.volumetricWeight != null ? shipment.volumetricWeight : null,
                 shippingAmount: shipment.shippingAmount != null ? shipment.shippingAmount : null,
+                packagingCharges: shipment.packagingCharges || 0,
+                insuranceRequired: !!shipment.insuranceRequired,
+                declaredValue: shipment.declaredValue || 0,
+                insuranceCharges: shipment.insuranceCharges || 0,
+                totalAmount: shipment.totalAmount != null ? shipment.totalAmount : (shipment.shippingAmount || 0),
+                paymentMode: shipment.paymentMode || 'Cash',
+                specialInstructions: shipment.specialInstructions || '',
                 origin: shipment.origin,
                 destination: shipment.destination,
                 status: shipment.status,
@@ -1089,6 +1143,13 @@ app.get('/api/print/:trackingNumber', authenticate, async (req, res) => {
                 height: shipment.height || null,
                 volumetricWeight: shipment.volumetricWeight != null ? shipment.volumetricWeight : null,
                 shippingAmount: shipment.shippingAmount != null ? shipment.shippingAmount : null,
+                packagingCharges: shipment.packagingCharges || 0,
+                insuranceRequired: !!shipment.insuranceRequired,
+                declaredValue: shipment.declaredValue || 0,
+                insuranceCharges: shipment.insuranceCharges || 0,
+                totalAmount: shipment.totalAmount != null ? shipment.totalAmount : (shipment.shippingAmount || 0),
+                paymentMode: shipment.paymentMode || 'Cash',
+                specialInstructions: shipment.specialInstructions || '',
                 origin: shipment.origin,
                 destination: shipment.destination,
                 status: shipment.status,

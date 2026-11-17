@@ -3735,3 +3735,41 @@ html.has-session .dashboard { display: block; }
     .wc-scroll-cue { animation: none; opacity: 1; }
     .wc-mouse i, .wc-chevrons b { animation: none; opacity: 1; }
 }
+
+/* ==================== CHARGES SUMMARY (create-shipment form) ==================== */
+.field-hint {
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e8f7ef;
+    color: #138553;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    text-transform: none;
+}
+.charges-summary {
+    margin-top: 6px;
+    padding: 14px 16px;
+    border: 1px solid #cfe6d9;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #f4fbf7, #ffffff);
+}
+.charges-summary .cs-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 0;
+    font-size: 13px;
+    color: #3f594d;
+}
+.charges-summary .cs-row b { color: #0b3d2a; font-weight: 700; }
+.charges-summary .cs-total {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px dashed #b7d8c6;
+    font-size: 15px;
+    font-weight: 800;
+    color: #0b3d2a;
+}
+.charges-summary .cs-total b { color: #138553; font-size: 17px; }
+.charges-summary .cs-note { margin-top: 4px; font-size: 11.5px; color: #587064; }
