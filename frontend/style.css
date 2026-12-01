@@ -3401,12 +3401,12 @@ html.has-session .dashboard { display: block; }
     display: block;
     height: 62px;
     width: auto;
-    aspect-ratio: 402.4 / 120;
-    overflow: visible;
-    filter: drop-shadow(0 4px 8px rgba(11, 61, 42, 0.14));
+    aspect-ratio: 900 / 195;
+    object-fit: contain;
 }
 .r3-logo-sm .r3-lockup { height: 46px; }
-.logo-section .r3-lockup { height: 52px; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28)); }
+.logo-section .r3-lockup { height: 46px; }
+.r3-logo.on-dark { background: #ffffff; padding: 5px 12px; border-radius: 10px; }
 .r3-logo.on-dark .r3-trail { fill: #8fbfe3; opacity: 0.92; }
 
 .r3-badge {

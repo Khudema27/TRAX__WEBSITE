@@ -163,6 +163,7 @@ const StoredShipmentSchema = new mongoose.Schema({
     description: { type: String, required: true },
     weight: { type: String, default: '1' },
     pieces: { type: String, default: '1' },
+    boxes: { type: String, default: '1' },
     service: { type: String, default: 'Standard' },
     // Dimensions in CM + volumetric weight (kg) = L x W x H / 5000
     length: { type: Number, default: null },
@@ -455,6 +456,7 @@ app.post('/api/auth/create-shipment', authenticate, [
             description,
             weight,
             quantity,
+            boxes,
             service,
             shippingAmount,
             packagingCharges,
@@ -524,6 +526,7 @@ app.post('/api/auth/create-shipment', authenticate, [
             description,
             weight: weight || '1',
             pieces: quantity || '1',
+            boxes: boxes || '1',
             service: String(service || '').toLowerCase() === 'express' ? 'Express' : 'Standard',
             ...(amountOk ? { shippingAmount: amountNum } : {}),
             packagingCharges: roundMoney(packagingNum),
@@ -670,16 +673,14 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 // Determine which number was used for tracking
                 const isCN = lookupKey.startsWith('CN');
                 const isRapidex = lookupKey.startsWith('RPX');
-                const displayNumber = isCN ? storedShipment.customerCNumber
-                    : isRapidex ? storedShipment.rapidexId
-                    : storedShipment.trackingNumber;
+                // Whatever number was searched (TRX / C/N / RPX), the result only ever
+                // shows the TRX tracking number. C/N and RPX stay generated + searchable
+                // in the background but are never sent back to the tracking page.
+                const displayNumber = storedShipment.trackingNumber;
 
                 const response = {
                     trackingNumber: storedShipment.trackingNumber,
-                    customerCNumber: storedShipment.customerCNumber,
-                    rapidexId: storedShipment.rapidexId,
                     displayNumber: displayNumber,
-                    searchedWith: isCN ? 'Customer C/N' : isRapidex ? 'ROUTE3 ID' : 'Tracking ID',
                     latestStatus: (liveData && lastEvent ? lastEvent.status : null) || storedShipment.status || 'Created',
                     latestLocation: (liveData && lastEvent ? lastEvent.location : null)
                         || (domestic && cityOk(storedShipment.consigneeCity) ? storedShipment.consigneeCity : storedShipment.destination) || 'Processing',
@@ -699,6 +700,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                         volumetricWeight: storedShipment.volumetricWeight != null ? storedShipment.volumetricWeight : null,
                         shippingAmount: storedShipment.shippingAmount != null ? storedShipment.shippingAmount : null,
                         pieces: storedShipment.pieces || '1',
+                        boxes: storedShipment.boxes || '1',
                         date: new Date(storedShipment.createdAt).toISOString().split('T')[0],
                         mode: domestic ? 'Road' : 'Air',
                         product: storedShipment.description || 'N/A',
@@ -984,6 +986,7 @@ app.get('/api/shipment/:trackingNumber', authenticate, async (req, res) => {
                 description: shipment.description,
                 weight: shipment.weight,
                 pieces: shipment.pieces,
+                boxes: shipment.boxes || '1',
                 service: shipment.service,
                 length: shipment.length || null,
                 width: shipment.width || null,
@@ -1041,6 +1044,7 @@ app.get('/api/auth/user-shipments', authenticate, async (req, res) => {
             description: s.description,
             weight: s.weight,
             pieces: s.pieces,
+            boxes: s.boxes || '1',
             service: s.service,
             status: s.status,
             origin: s.origin,
@@ -1137,6 +1141,7 @@ app.get('/api/print/:trackingNumber', authenticate, async (req, res) => {
                 description: shipment.description,
                 weight: shipment.weight,
                 pieces: shipment.pieces,
+                boxes: shipment.boxes || '1',
                 service: shipment.service,
                 length: shipment.length || null,
                 width: shipment.width || null,

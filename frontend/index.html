@@ -100,7 +100,7 @@
     <header class="wc-header">
         <a class="wc-brand" href="#wcHome" aria-label="Route 3 home" onclick="event.preventDefault(); history.replaceState(null, '', window.location.pathname); window.location.reload();">
             <span class="r3-logo">
-                <svg class="r3-lockup" viewBox="0 0 402.4 120" role="img" aria-label="Route 3 Logistics" focusable="false"><use href="#r3-logo"/></svg>
+                <img class="r3-lockup" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" width="760" height="165">
             </span>
         </a>
         <button type="button" class="wc-menu-toggle" id="wcMenuToggle" aria-label="Toggle navigation" aria-expanded="false" aria-controls="wcNav">&#9776;</button>
@@ -222,7 +222,7 @@
     <footer class="wc-footer">
         <a class="wc-brand wc-footer-brand" href="#wcHome" aria-label="Route 3 home" onclick="event.preventDefault(); history.replaceState(null, '', window.location.pathname); window.location.reload();">
             <span class="r3-logo r3-logo-sm">
-                <svg class="r3-lockup" viewBox="0 0 402.4 120" role="img" aria-label="Route 3 Logistics" focusable="false"><use href="#r3-logo"/></svg>
+                <img class="r3-lockup" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" width="760" height="165">
             </span>
         </a>
         <span>&copy; <span id="wcYear">2026</span> Route 3. All rights reserved.</span>
@@ -297,8 +297,7 @@
     <div class="dash-topbar">
         <div class="logo-section" title="Refresh" style="cursor: pointer;" onclick="history.replaceState(null, '', window.location.pathname); window.location.reload();">
             <span class="r3-logo on-dark">
-                <svg class="r3-lockup" viewBox="0 0 402.4 120" role="img" aria-label="Route 3 Logistics" focusable="false"><use href="#r3-logo"/></svg>
-                <em class="r3-badge">TRAX</em>
+                <img class="r3-lockup" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="" width="760" height="165">
             </span>
         </div>
         <div class="user-section">
@@ -396,7 +395,10 @@
                     <h4><i class="fas fa-cube"></i> Cargo Details</h4>
                     <input type="text" id="parcelDescription" placeholder="Description *" style="width:100%; margin-bottom:12px; padding:11px 14px; border:1px solid #e1ebe5; background:#f7f9f9; border-radius:10px;">
                     <div class="form-row">
-                        <input type="number" id="quantity" placeholder="Quantity" value="1">
+                        <input type="number" id="quantity" placeholder="Quantity" value="1" min="1">
+                        <input type="number" id="boxes" placeholder="Number of Boxes" value="1" min="1">
+                    </div>
+                    <div class="form-row">
                         <input type="text" id="weight" placeholder="Weight (kg)">
                     </div>
                     <div class="field-block">
