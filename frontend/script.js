@@ -1171,7 +1171,6 @@ function generateShipmentHTML(shipmentData) {
             <table>
                 <tr><td class="k">Date &amp; Time</td><td class="v">${esc(dateTime)}</td></tr>
                 <tr><td class="k">Tracking ID</td><td class="v"><b>${esc(tn)}</b></td></tr>
-                ${d.customerCNumber ? `<tr><td class="k">Customer C/N</td><td class="v">${esc(d.customerCNumber)}</td></tr>` : ''}
                 <tr><td class="k">Origin</td><td class="v">${esc(originText)}</td></tr>
                 <tr><td class="k">Destination</td><td class="v"><b>${esc(destText)}</b></td></tr>
                 <tr><td class="k">Category</td><td class="v">${category}</td></tr>
