@@ -718,8 +718,12 @@ function displayTrackingInfo(shipment, resultDiv) {
         </div>
     `;
     
-    // C/N and ROUTE3 (RPX) numbers are generated in the background but never shown when tracking.
-    const cnDisplay = '';
+    // UPX ID is shown under the tracking number (ID only, no label).
+    const rpxNumber = shipment.rapidexId && shipment.rapidexId !== (shipment.displayNumber || shipment.trackingNumber)
+        ? shipment.rapidexId : '';
+    const cnDisplay = rpxNumber
+        ? `<div class="rpx-number" style="font-size: 0.9rem; opacity: 0.85;"><strong>${escapeHtml(rpxNumber)}</strong></div>`
+        : '';
     
     // Show which number was searched with
     const searchInfo = '';

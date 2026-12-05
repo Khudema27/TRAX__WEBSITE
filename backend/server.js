@@ -425,6 +425,18 @@ function generateRapidexId() {
     return 'RPX' + timestamp + random;
 }
 
+// The ROUTE3 ID is stored internally as RPX<digits> but is shown to customers (and
+// accepted in the search box) as UPX<digits> — same digits, different prefix.
+// Real RapidEx numbers (RPX...) are never touched: they are not stored in rapidexId.
+function toUpxId(id) {
+    const v = String(id || '').trim();
+    return /^RPX/i.test(v) ? 'UPX' + v.slice(3) : (v || null);
+}
+function fromUpxId(id) {
+    const v = String(id || '').trim();
+    return /^UPX/i.test(v) ? 'RPX' + v.slice(3) : v;
+}
+
 // ==================== UPDATED CREATE SHIPMENT - WITH C/N NUMBER ====================
 // Insurance is charged at 2% of the declared value.
 const INSURANCE_RATE = 0.02;
@@ -596,7 +608,7 @@ app.post('/api/auth/create-shipment', authenticate, [
             success: true,
             trackingNumber,
             customerCNumber,
-            rapidexId,
+            rapidexId: toUpxId(rapidexId),
             apxSynced: storedShipment.apxSynced,
             apxSyncStatus: storedShipment.apxSyncStatus,
             apxSyncMessage: storedShipment.apxSyncMessage,
@@ -638,7 +650,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
     // ============================================================
     // Case-insensitive: "trx12345678" typed in lowercase must still find the shipment.
     const lookupKey = cleanNumber.toUpperCase();
-    if (/^(TRX|CN|RPX)/.test(lookupKey)) {
+    if (/^(TRX|CN|RPX|UPX)/.test(lookupKey)) {
         console.log(`🔍 Checking user-created shipment: ${cleanNumber}`);
         try {
             // Search by trackingNumber, customerCNumber, OR our own rapidexId
@@ -646,7 +658,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 $or: [
                     { trackingNumber: lookupKey },
                     { customerCNumber: lookupKey },
-                    { rapidexId: lookupKey }
+                    { rapidexId: fromUpxId(lookupKey) }
                 ]
             }).lean();
             
@@ -672,7 +684,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
 
                 // Determine which number was used for tracking
                 const isCN = lookupKey.startsWith('CN');
-                const isRapidex = lookupKey.startsWith('RPX');
+                const isRapidex = lookupKey.startsWith('RPX') || lookupKey.startsWith('UPX');
                 // Whatever number was searched (TRX / C/N / RPX), the result only ever
                 // shows the TRX tracking number. C/N and RPX stay generated + searchable
                 // in the background but are never sent back to the tracking page.
@@ -681,6 +693,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 const response = {
                     trackingNumber: storedShipment.trackingNumber,
                     displayNumber: displayNumber,
+                    rapidexId: toUpxId(storedShipment.rapidexId),   // ROUTE3 ID shown as UPX... on the tracking page
                     latestStatus: (liveData && lastEvent ? lastEvent.status : null) || storedShipment.status || 'Created',
                     latestLocation: (liveData && lastEvent ? lastEvent.location : null)
                         || (domestic && cityOk(storedShipment.consigneeCity) ? storedShipment.consigneeCity : storedShipment.destination) || 'Processing',
@@ -773,7 +786,8 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                     date: h.date,
                     time: h.time || '',
                     location: rebrandText(h.location) || 'Processing',
-                    status: rebrandText(h.status) || 'In Transit'
+                    status: rebrandText(h.status) || 'In Transit',
+                    rawTimeForSort: h.rawTimeForSort || toSortKey(h.date, h.time)
                 }));
                 const latest = timeline[timeline.length - 1];
 
@@ -784,7 +798,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                     searchedWith: 'ROUTE3 Tracking',
                     latestStatus: latest?.status || 'In Transit',
                     latestLocation: latest?.location || 'Processing',
-                    lastUpdate: latest?.date || new Date().toISOString(),
+                    lastUpdate: latest ? `${latest.date} ${latest.time || ''}`.trim() : new Date().toISOString(),
                     origin: 'Pakistan',
                     destination: r.destination || 'International',
                     originCode: 'N/A',
@@ -1038,7 +1052,7 @@ app.get('/api/auth/user-shipments', authenticate, async (req, res) => {
         const formattedShipments = shipments.map(s => ({
             trackingNumber: s.trackingNumber,
             customerCNumber: s.customerCNumber,
-            rapidexId: s.rapidexId || null,
+            rapidexId: toUpxId(s.rapidexId),
             shipperName: s.shipperName,
             consigneeName: s.consigneeName,
             description: s.description,
@@ -1467,11 +1481,14 @@ function getSmartCargoToken() {
 // untouched so the scrapers keep working.
 // If the brand is followed by "logistics" and/or "facility" (any case, any
 // order), the whole phrase becomes just "ROUTE3 Logistics".
-const BRAND_SCRUB_REGEX = /(?:apx|smart[\s-]?cargo|rapid[\s-]?ex(?:press)?|route[\s-]?3)(?![\w-]*\.[a-z])((?:\s+(?:logistics|facility)\b)+)?/gi;
+const BRAND_SCRUB_REGEX = /(?:apx|skynet|smart[\s-]?cargo|rapid[\s-]?ex(?:press)?|route[\s-]?3)(?![\w-]*\.[a-z])((?:\s+(?:logistics|facility)\b)+)?/gi;
 
 function rebrandText(text) {
     if (!text) return text;
-    return String(text).replace(BRAND_SCRUB_REGEX, (m, suffix) => suffix ? 'ROUTE3 Logistics' : 'ROUTE3');
+    return String(text)
+        .replace(/\b([Pp])rocc+ess/g, '$1rocess')                       // source typo: "Proccessing" -> "Processing"
+        .replace(BRAND_SCRUB_REGEX, (m, suffix) => suffix ? 'ROUTE3 Logistics' : 'ROUTE3')
+        .replace(/\b(at|by) the (ROUTE3 Logistics)\b/gi, '$1 $2');      // "Processing at the ROUTE3 Logistics" -> "Processing at ROUTE3 Logistics"
 }
 
 // Short-lived cache for SmartCargo lookups. This is a real, external,
@@ -1495,7 +1512,7 @@ setInterval(() => {
 // live. When someone tracks the TRX id here we now ask those systems too and
 // show their real events, instead of only our own "Shipment Created" row.
 
-const LIVE_LOOKUP_TIMEOUT_MS = 8000;
+const LIVE_LOOKUP_TIMEOUT_MS = 12000;
 const LIVE_LOOKUP_TTL_HIT_MS = 60 * 1000;
 const LIVE_LOOKUP_TTL_MISS_MS = 30 * 1000;
 const liveLookupCache = new Map();
@@ -1569,7 +1586,7 @@ async function lookupLiveCarrierData(stored) {
             }).catch(err => { console.log(`ℹ️ Live APX lookup for ${num}: ${err.message}`); return null; })
         );
     });
-    [...new Set([stored.trackingNumber, plainNumber].filter(Boolean))].forEach(num => tasks.push(
+    [...new Set([stored.trackingNumber, plainNumber, stored.apxTrackingNumber].filter(Boolean))].forEach(num => tasks.push(
         withTimeout(fetchFromRapidEx(num), LIVE_LOOKUP_TIMEOUT_MS).then(r => {
             if (!r || !r.success || !Array.isArray(r.history) || r.history.length === 0) return null;
             return {
@@ -1720,135 +1737,325 @@ async function fetchFromSmartCargo(trackingNumber) {
 }
 
 // ==================== RAPIDEX TRACKER ====================
-// Node port of the uploaded rapidex_tracker_5.py — scrapes
+// Node port of the uploaded rapidex_tracker_5.py — reads
 // https://www.rapidexpress.pk/tracking?trackingId=<id>
-// Ported to Node (instead of shelling out to Python) so it runs the same
-// way everywhere this app is deployed, with no separate Python runtime
-// or pip packages required on the server.
-const RAPIDEX_DATE_PAT = /(\d{4}-\d{2}-\d{2}(?:[ T,]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?)?|\d{2}-\d{2}-\d{4}(?:[ T,]+\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?)?)/;
-// Splits a captured "date" token (which may or may not include a time)
-// into its date part and time part.
-function splitRapidExDateTime(token) {
-    const m = token.trim().match(/^(\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4})[ T,]*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?)?$/);
-    if (!m) return { date: token.trim(), time: '' };
-    return { date: m[1], time: (m[2] || '').trim() };
+// Runs in Node (no Python/pip needed on the server).
+//
+// Why this was rewritten: the old parser only understood "YYYY-MM-DD" / "DD-MM-YYYY"
+// dates, gave up when the time sat on its own line, never followed redirects, had no
+// retry, and used a very short timeout for TRX lookups. Any one of those made the
+// page "parse" as 0-1 events, so only "Shipment Created" / a single status showed.
+const zlib = require('zlib');
+
+const RAPIDEX_TIMEOUT_MS = 10000;
+const RAPIDEX_MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const RX_TIME = '\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*[AaPp][Mm])?';
+const RX_MON = '(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?';
+// Every date layout we accept at the START of a line -> [year, month, day]
+const RX_DATE_FORMS = [
+    { re: /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/, pick: m => [m[1], m[2], m[3]] },                 // 2026-09-08
+    { re: /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/, pick: m => [m[3], m[2], m[1]] },                 // 08-09-2026 (day first)
+    { re: new RegExp(`^(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+${RX_MON}[\\s,-]+(\\d{4})`, 'i'), pick: m => [m[3], RAPIDEX_MONTHS[m[2].toLowerCase()], m[1]] }, // 8 Sep 2026
+    { re: new RegExp(`^${RX_MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})`, 'i'), pick: m => [m[3], RAPIDEX_MONTHS[m[1].toLowerCase()], m[2]] }          // Sep 8, 2026
+];
+const RX_TIME_ONLY = new RegExp(`^${RX_TIME}$`, 'i');
+
+// "2026-09-08 01:30 PM Delivered" -> { date:'2026-09-08', time:'01:30 PM', rest:'Delivered' } (or null)
+function parseRapidExLeadingDate(line) {
+    const s = String(line || '').trim().replace(/^(?:date(?:\s*(?:&|and)?\s*time)?|time)\s*[:\-]\s*/i, '');
+    for (const f of RX_DATE_FORMS) {
+        const m = s.match(f.re);
+        if (!m) continue;
+        const [y, mo, d] = f.pick(m);
+        const mm = Number(mo), dd = Number(d);
+        if (!(mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31)) continue;
+        let rest = s.slice(m[0].length);
+        let time = '';
+        const t = rest.match(new RegExp(`^[\\s,T·•|\\-–]+(${RX_TIME})`, 'i'));
+        if (t) { time = t[1].trim(); rest = rest.slice(t[0].length).replace(/^(?:\.\d+)?Z?/, ''); }
+        rest = rest.replace(/^[\s,|\-–:·•]+/, '').trim();
+        return { date: `${y}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`, time, rest };
+    }
+    return null;
 }
 
 function htmlToLines(html) {
     const text = html
         .replace(/<script[\s\S]*?<\/script>/gi, ' ')
         .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<!--[\s\S]*?-->/g, ' ')
         .replace(/<[^>]+>/g, '\n')
         .replace(/&nbsp;/gi, ' ')
         .replace(/&amp;/gi, '&')
         .replace(/&lt;/gi, '<')
         .replace(/&gt;/gi, '>')
-        .replace(/&#39;/gi, "'")
-        .replace(/&quot;/gi, '"');
-    return text.split('\n').map(l => l.trim()).filter(Boolean).join('\n');
+        .replace(/&#0*39;|&apos;/gi, "'")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    return text.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
-function extractRapidExLabel(block, label) {
-    const re = new RegExp(`${label}\\s*\\n\\s*(.+)`, 'i');
-    const m = block.match(re);
-    return m ? m[1].trim() : '';
+// "Carrier\nDHL" or "Carrier: DHL" -> "DHL"
+function extractRapidExLabel(lines, label) {
+    const re = new RegExp(`^${label}\\b\\s*[:\\-]?\\s*(.*)$`, 'i');
+    for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(re);
+        if (m) return (m[1] || lines[i + 1] || '').trim();
+    }
+    return '';
 }
 
-function fetchFromRapidEx(trackingNumber) {
-    return new Promise((resolve, reject) => {
-        const options = {
-            hostname: 'www.rapidexpress.pk',
-            path: `/tracking?trackingId=${encodeURIComponent(trackingNumber)}`,
-            method: 'GET',
-            timeout: 15000,
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
-            }
-        };
+// ---- NEW RapidEx page layout (2026 redesign) ----
+// "Latest Update · 2 Dec 2026 · 3:53 PM · Pakistan" + headline status, and a
+// route with Accepted / Departed / Arrived / Handed Over ("Not yet reported" or a date).
+// Returns { history (unsorted), origin, destination } or null if the page is not this layout.
+function rxSplitDots(line) {
+    return String(line || '').split(/\s*[·•]\s*/).map(x => x.trim()).filter(Boolean);
+}
+function rxDateTimeFrom(lines, i) {
+    // date (+ optional time) starting at lines[i]; the time may be in the same line or in the next lines
+    const toks = rxSplitDots(lines[i]);
+    const d = parseRapidExLeadingDate(toks[0] || '');
+    if (!d || d.rest) return null;
+    let time = d.time;
+    if (!time && toks[1] && RX_TIME_ONLY.test(toks[1])) time = toks[1];
+    for (let k = i + 1; !time && k <= i + 2 && k < lines.length; k++) {
+        const t = rxSplitDots(lines[k]);
+        if (!t.length) continue;
+        if (RX_TIME_ONLY.test(t[0])) { time = t[0]; break; }
+        break;
+    }
+    return { date: d.date, time: time || '' };
+}
+function parseRapidExNewLayout(lines) {
+    const iLatest = lines.findIndex(l => /^latest update\b/i.test(l));
+    if (iLatest < 0) return null;
+    let iNo = lines.findIndex((l, i) => i > iLatest && /^tracking number\b/i.test(l));
+    if (iNo < 0) iNo = Math.min(lines.length, iLatest + 12);
 
-        const req = https.request(options, (res) => {
-            let html = '';
-            res.on('data', chunk => html += chunk);
-            res.on('end', () => {
-                try {
-                    if (res.statusCode < 200 || res.statusCode >= 300) {
-                        reject(new Error(`RapidEx responded with status ${res.statusCode}`));
-                        return;
-                    }
+    // header: date, time, country and the headline status
+    const seg = lines.slice(iLatest, iNo).map((l, i) => i === 0 ? l.replace(/^latest update\s*[·•:\-]?\s*/i, '') : l);
+    const tokens = seg.flatMap(rxSplitDots);
+    let latestDate = '', latestTime = '';
+    const text = [];
+    tokens.forEach(t => {
+        const d = parseRapidExLeadingDate(t);
+        if (d && !d.rest && !latestDate) { latestDate = d.date; latestTime = d.time || latestTime; return; }
+        if (RX_TIME_ONLY.test(t)) { if (!latestTime) latestTime = t; return; }
+        text.push(t);
+    });
+    if (!latestDate) return null;
+    const headline = text.length ? text[text.length - 1] : '';
+    const country = text.length > 1 ? text[0] : '';
 
-                    // ---- Forwarding carrier link ----
-                    const fwdMatch = html.match(/<a[^>]*href="([^"]*track[^"]*)"[^>]*>([\s\S]*?)<\/a>/i);
-                    const forwardingUrl = fwdMatch ? fwdMatch[1] : '';
-                    const forwardingNo = fwdMatch ? fwdMatch[2].replace(/<[^>]+>/g, '').trim() : '';
+    const region = lines.slice(iNo);
+    const after = (re) => { const i = region.findIndex(l => re.test(l)); return i >= 0 ? (region[i + 1] || '') : ''; };
+    const origin = after(/^from$/i) || country;
+    const destination = after(/^to$/i);
 
-                    const pageText = htmlToLines(html);
+    const history = [];
+    [['Accepted', origin], ['Departed', origin], ['Arrived', destination], ['Handed Over', destination]].forEach(([label, place]) => {
+        const i = region.findIndex(l => l.toLowerCase() === label.toLowerCase());
+        if (i < 0) return;
+        for (let k = i + 1; k <= i + 3 && k < region.length; k++) {
+            if (/^not yet reported$/i.test(region[k])) return;
+            const dt = rxDateTimeFrom(region, k);
+            if (dt) { history.push({ date: dt.date, time: dt.time, status: label, location: place || '' }); return; }
+        }
+    });
+    if (headline) history.push({ date: latestDate, time: latestTime, status: headline, location: country || origin || '' });
+    return { history, origin, destination };
+}
 
-                    // ---- Shipping Info block ----
-                    const infoMatch = pageText.match(/Shipping Info[\s\S]*?Delivery Status/i);
-                    const infoBlock = infoMatch ? infoMatch[0] : pageText;
-                    const info = {
-                        carrier: extractRapidExLabel(infoBlock, 'Carrier'),
-                        destination: extractRapidExLabel(infoBlock, 'Destination'),
-                        quantity: extractRapidExLabel(infoBlock, 'Quantity'),
-                        weight: extractRapidExLabel(infoBlock, 'Weight')
-                    };
+// Pure parser (no network) so it can be tested on its own.
+// Returns the history NEWEST-FIRST (callers reverse it to chronological).
+function parseRapidExHtml(html) {
+    const fwdMatch = html.match(/<a[^>]*href="([^"]*track[^"]*)"[^>]*>([\s\S]*?)<\/a>/i);
+    const forwardingUrl = fwdMatch ? fwdMatch[1] : '';
+    const forwardingNo = fwdMatch ? fwdMatch[2].replace(/<[^>]+>/g, '').trim() : '';
 
-                    // ---- Delivery Status history: split the page text on
-                    // date markers, same heuristic as the Python version ----
-                    const statusIdx = pageText.search(/Delivery Status/i);
-                    const rawText = statusIdx >= 0 ? pageText.slice(statusIdx) : pageText;
-                    const chunks = rawText.split(RAPIDEX_DATE_PAT);
+    const lines = htmlToLines(html).split('\n');
 
-                    const history = [];
-                    const seen = new Set();
-                    for (let i = 1; i < chunks.length - 1; i += 2) {
-                        const { date, time } = splitRapidExDateTime(chunks[i] || '');
-                        const rest = (chunks[i + 1] || '').trim();
-                        const lines = rest.split('\n').map(l => l.trim()).filter(Boolean);
-                        let status = lines[0] || '';
-                        let location = lines[1] || '';
-                        if (RAPIDEX_DATE_PAT.test(status)) status = '';
-                        if (RAPIDEX_DATE_PAT.test(location)) location = '';
-                        const key = `${date}|${time}|${status}`;
-                        if (status && !seen.has(key)) {
-                            history.push({ date, time, status, location });
-                            seen.add(key);
-                        }
-                    }
+    // ---- Shipping Info block ----
+    const iStart = lines.findIndex(l => /^shipping info/i.test(l));
+    let infoLines = lines;
+    if (iStart >= 0) {
+        let iEnd = lines.findIndex((l, i) => i > iStart && /delivery status/i.test(l));
+        if (iEnd < 0) iEnd = iStart + 40;
+        infoLines = lines.slice(iStart, iEnd);
+    }
+    const info = {
+        carrier: extractRapidExLabel(infoLines, 'Carrier'),
+        destination: extractRapidExLabel(infoLines, 'Destination'),
+        quantity: extractRapidExLabel(infoLines, 'Quantity'),
+        weight: extractRapidExLabel(infoLines, 'Weight')
+    };
 
-                    // ---- Milestones ----
-                    const milestones = {};
-                    ['Accepted', 'Departed', 'Arrived', 'Handed Over'].forEach(label => {
-                        const idx = pageText.search(new RegExp(`\\b${label}\\b`, 'i'));
-                        if (idx >= 0) {
-                            const nearby = pageText.slice(idx, idx + 200);
-                            const dateMatch = nearby.match(RAPIDEX_DATE_PAT);
-                            milestones[label.toLowerCase().replace(' ', '_')] = dateMatch ? dateMatch[0] : '✓';
-                        }
-                    });
-
-                    resolve({
-                        trackingNumber,
-                        success: true,
-                        carrier: info.carrier,
-                        destination: info.destination,
-                        quantity: info.quantity,
-                        weight: info.weight,
-                        forwardingNo,
-                        forwardingUrl,
-                        milestones,
-                        history
-                    });
-                } catch (e) {
-                    reject(new Error('Failed to parse RapidEx response: ' + e.message));
-                }
-            });
+    // ---- NEW page layout (Latest Update + Accepted/Departed/Arrived/Handed Over) ----
+    const nl = parseRapidExNewLayout(lines);
+    if (nl && nl.history.length) {
+        const seenN = new Set();
+        const hist = [];
+        nl.history.forEach(e => {
+            const key = `${e.date}|${e.time}|${e.status}|${e.location}`;
+            if (seenN.has(key)) return;
+            seenN.add(key);
+            hist.push({ date: e.date, time: e.time, status: e.status, location: e.location, rawTimeForSort: toSortKey(e.date, e.time) });
         });
+        hist.sort((a, b) => (a.rawTimeForSort < b.rawTimeForSort ? 1 : a.rawTimeForSort > b.rawTimeForSort ? -1 : 0));
+        const ms = {};
+        hist.forEach(e => {
+            const k = { 'Accepted': 'accepted', 'Departed': 'departed', 'Arrived': 'arrived', 'Handed Over': 'handed_over' }[e.status];
+            if (k) ms[k] = e.date;
+        });
+        if (!info.destination && nl.destination) info.destination = nl.destination;
+        return { info, forwardingNo, forwardingUrl, history: hist, milestones: ms, origin: nl.origin, debugLines: lines.slice(0, 60) };
+    }
 
-        req.on('error', reject);
-        req.on('timeout', () => { req.destroy(); reject(new Error('RapidEx request timeout')); });
+    // ---- Delivery Status history ----
+    // Start after the first "Delivery Status"-style heading that is followed by a date;
+    // if there is none, scan the whole page.
+    let start = 0;
+    for (let i = 0; i < lines.length; i++) {
+        if (/delivery status|tracking (history|details)|shipment (history|status)/i.test(lines[i])
+            && lines.slice(i + 1, i + 13).some(l => parseRapidExLeadingDate(l))) {
+            start = i + 1;
+            break;
+        }
+    }
+
+    const events = [];
+    let cur = null;
+    for (let i = start; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^(©|copyright|all rights reserved|privacy policy|terms (and|&) conditions|follow us)/i.test(line)) break;
+        const d = parseRapidExLeadingDate(line);
+        if (d) {
+            if (cur) events.push(cur);
+            cur = { date: d.date, time: d.time, body: d.rest ? [d.rest] : [] };
+            continue;
+        }
+        if (!cur) continue;
+        if (!cur.time && !cur.body.length && RX_TIME_ONLY.test(line)) { cur.time = line; continue; }   // time on its own line
+        if (cur.body.length < 2) cur.body.push(line);
+    }
+    if (cur) events.push(cur);
+
+    const seen = new Set();
+    const history = [];
+    events.forEach(e => {
+        const status = e.body[0] || '';
+        const location = e.body[1] || '';
+        if (!status || RX_TIME_ONLY.test(status)) return;
+        const key = `${e.date}|${e.time}|${status}|${location}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        history.push({ date: e.date, time: e.time, status, location, rawTimeForSort: toSortKey(e.date, e.time) });
+    });
+    // Always newest-first, whatever order the page used (stable: same-time rows keep page order)
+    history.sort((a, b) => (a.rawTimeForSort < b.rawTimeForSort ? 1 : a.rawTimeForSort > b.rawTimeForSort ? -1 : 0));
+
+    // ---- Milestones ----
+    const pageText = lines.join('\n');
+    const milestones = {};
+    ['Accepted', 'Departed', 'Arrived', 'Handed Over'].forEach(label => {
+        const idx = pageText.search(new RegExp(`\\b${label}\\b`, 'i'));
+        if (idx >= 0) {
+            const nearby = pageText.slice(idx, idx + 200).split('\n').map(parseRapidExLeadingDate).find(Boolean);
+            milestones[label.toLowerCase().replace(' ', '_')] = nearby ? nearby.date : '✓';
+        }
+    });
+
+    return { info, forwardingNo, forwardingUrl, history, milestones, debugLines: lines.slice(Math.max(0, start - 1), start + 40) };
+}
+
+// One HTTPS GET with gzip support, redirect following (same site only) and a hard timeout.
+function rapidExGet(urlStr, redirectsLeft) {
+    return new Promise((resolve, reject) => {
+        const u = new URL(urlStr);
+        let timer;
+        const req = https.request({
+            hostname: u.hostname,
+            path: u.pathname + u.search,
+            method: 'GET',
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+                'Accept': 'text/html,application/xhtml+xml',
+                'Accept-Language': 'en-US,en;q=0.9',
+                'Accept-Encoding': 'gzip, deflate'
+            }
+        }, (res) => {
+            if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+                clearTimeout(timer);
+                res.resume();
+                if (redirectsLeft <= 0) return reject(new Error('RapidEx redirected too many times'));
+                let next;
+                try { next = new URL(res.headers.location, urlStr); } catch (e) { return reject(new Error('RapidEx sent a bad redirect')); }
+                if (next.protocol !== 'https:' || !/(^|\.)rapidexpress\.pk$/i.test(next.hostname)) {
+                    return reject(new Error('RapidEx redirected to an unexpected host'));
+                }
+                return resolve(rapidExGet(next.toString(), redirectsLeft - 1));
+            }
+            if (res.statusCode < 200 || res.statusCode >= 300) {
+                clearTimeout(timer);
+                res.resume();
+                return reject(new Error(`RapidEx responded with status ${res.statusCode}`));
+            }
+            let stream = res;
+            const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+            if (enc === 'gzip') stream = res.pipe(zlib.createGunzip());
+            else if (enc === 'deflate') stream = res.pipe(zlib.createInflate());
+            const chunks = [];
+            let size = 0;
+            stream.on('data', c => {
+                size += c.length;
+                if (size > 3 * 1024 * 1024) { req.destroy(new Error('RapidEx response too large')); return; }
+                chunks.push(c);
+            });
+            stream.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(chunks).toString('utf8')); });
+            stream.on('error', e => { clearTimeout(timer); reject(e); });
+        });
+        timer = setTimeout(() => req.destroy(new Error('RapidEx request timeout')), RAPIDEX_TIMEOUT_MS);
+        req.on('error', e => { clearTimeout(timer); reject(e); });
         req.end();
     });
+}
+
+async function fetchFromRapidEx(trackingNumber) {
+    const url = `https://www.rapidexpress.pk/tracking?trackingId=${encodeURIComponent(trackingNumber)}`;
+    let html, lastErr;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try { html = await rapidExGet(url, 3); break; }
+        catch (e) {
+            lastErr = e;
+            if (/status 4\d\d/.test(e.message)) break;                 // 403/404 etc: retrying won't help
+            if (attempt < 2) await new Promise(r => setTimeout(r, 500));
+        }
+    }
+    if (html === undefined) throw lastErr;
+
+    let p;
+    try { p = parseRapidExHtml(html); }
+    catch (e) { throw new Error('Failed to parse RapidEx response: ' + e.message); }
+
+    console.log(`📡 RapidEx ${trackingNumber}: ${html.length} chars, ${p.history.length} events parsed`);
+    if (p.history.length <= 1 || process.env.RAPIDEX_DEBUG === '1') {
+        console.log(`🔎 RapidEx page text around the history (for debugging):\n${p.debugLines.join('\n')}`);
+    }
+
+    return {
+        trackingNumber,
+        success: true,
+        carrier: p.info.carrier,
+        destination: p.info.destination,
+        origin: p.origin || '',
+        quantity: ((p.info.quantity || '').match(/\d+/) || [p.info.quantity || ''])[0],
+        weight: ((p.info.weight || '').match(/[\d.]+/) || [p.info.weight || ''])[0],
+        forwardingNo: p.forwardingNo,
+        forwardingUrl: p.forwardingUrl,
+        milestones: p.milestones,
+        history: p.history
+    };
 }
 
 // ==================== REAL DATA DATABASE ====================
