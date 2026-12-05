@@ -721,9 +721,13 @@ function displayTrackingInfo(shipment, resultDiv) {
     // UPX ID is shown under the tracking number (ID only, no label).
     const rpxNumber = shipment.rapidexId && shipment.rapidexId !== (shipment.displayNumber || shipment.trackingNumber)
         ? shipment.rapidexId : '';
-    const cnDisplay = rpxNumber
+    const rpxIdValue = shipment.rpxId && shipment.rpxId !== rpxNumber && shipment.rpxId !== (shipment.displayNumber || shipment.trackingNumber)
+        ? shipment.rpxId : '';
+    const cnDisplay = (rpxNumber
         ? `<div class="rpx-number" style="font-size: 0.9rem; opacity: 0.85;"><strong>${escapeHtml(rpxNumber)}</strong></div>`
-        : '';
+        : '') + (rpxIdValue
+        ? `<div class="rpx-id-number" style="font-size: 0.9rem; opacity: 0.85;"><strong>${escapeHtml(rpxIdValue)}</strong></div>`
+        : '');
     
     // Show which number was searched with
     const searchInfo = '';
@@ -1789,7 +1793,12 @@ async function createShipment(event) {
     const dims = readDimensions();
     const shippingAmountRaw = (document.getElementById('shippingAmount')?.value || '').trim();
     const shippingAmount = shippingAmountRaw === '' ? null : Number(shippingAmountRaw);
-    const apxTrackingNumber = document.getElementById('apxTrackingNumber')?.value?.trim() || '';
+    const apxTrackingNumber = (document.getElementById('apxCNumber')?.value || document.getElementById('apxTrackingNumber')?.value || '').trim();
+    const bookWithUps = Boolean(document.getElementById('bookWithUps')?.checked);
+    const upsCity = (document.getElementById('upsConsigneeCity')?.value || '').trim();
+    const upsPostal = (document.getElementById('upsConsigneePostal')?.value || '').trim();
+    const upsGoodsRaw = (document.getElementById('upsGoodsValue')?.value || '').trim();
+    const upsGoods = upsGoodsRaw === '' ? null : Number(upsGoodsRaw);
     const chargeIn = readChargeInputs();
     const packagingCharges = chargeIn.packaging;
     const insuranceRequired = chargeIn.insured ? 'Yes' : 'No';
@@ -1800,6 +1809,14 @@ async function createShipment(event) {
     if (!shipperName || !consigneeName || !description) {
         showToast('Please fill required fields', 'error');
         return;
+    }
+
+    if (bookWithUps) {
+        if (isDomestic) { showToast('UPS booking is only for international shipments', 'error'); return; }
+        if (!upsCity || !upsPostal) { showToast('Enter the receiver City and Postal Code for UPS', 'error'); return; }
+        if (upsGoods === null || !Number.isFinite(upsGoods) || upsGoods <= 0) { showToast('Enter the goods value in USD for UPS', 'error'); return; }
+        const w = parseFloat(weight);
+        if (!Number.isFinite(w) || w <= 0) { showToast('Enter a valid weight (kg) for UPS', 'error'); return; }
     }
 
     if (isDomestic && !consigneeCity) {
@@ -1853,8 +1870,11 @@ async function createShipment(event) {
             origin: originCountry,
             destination: destinationCountry,
             shipperCity: shipperCity || undefined,
-            consigneeCity: consigneeCity || undefined,
-            apxTrackingNumber: apxTrackingNumber || undefined
+            consigneeCity: consigneeCity || (bookWithUps ? upsCity : undefined) || undefined,
+            apxTrackingNumber: apxTrackingNumber || undefined,
+            bookWithUps: bookWithUps || undefined,
+            consigneePostalCode: bookWithUps ? upsPostal : undefined,
+            goodsValueUsd: bookWithUps ? upsGoods : undefined
         });
         
         let apxToastLine = '';
@@ -1863,7 +1883,19 @@ async function createShipment(event) {
         } else if (result.apxSyncStatus === 'verification_failed') {
             apxToastLine = '\n⚠️ APX number not found — please double-check it';
         }
-        showToast(`✅ Shipment created!\nTracking: ${result.trackingNumber}${apxToastLine}`, 'success');
+        let upsToastLine = '';
+        const ub = result.upsBooking;
+        if (ub) {
+            if (ub.status === 'booked') upsToastLine = `\n✅ Booked with UPS: ${ub.trackingNumber}`;
+            else if (ub.status === 'sandbox_ok') upsToastLine = '\n🧪 UPS test booking worked (test number, not shown)';
+            else upsToastLine = `\n⚠️ UPS booking not done: ${ub.message || ub.status}`;
+        }
+        showToast(`✅ Shipment created!\nTracking: ${result.trackingNumber}${apxToastLine}${upsToastLine}`, ub && ub.status === 'failed' ? 'error' : 'success');
+        const apxBox = document.getElementById('apxCNumber');
+        if (apxBox) apxBox.value = '';
+        ['upsConsigneeCity', 'upsConsigneePostal', 'upsGoodsValue'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        const upsBox = document.getElementById('bookWithUps');
+        if (upsBox) upsBox.checked = false;
         closeShipmentModal();
 
         // Refresh the list FIRST and unconditionally — a problem opening

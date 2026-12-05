@@ -20,6 +20,7 @@ const https = require('https');
 const querystring = require('querystring');
 const { syncShipmentToAPX } = require('./services/apxSyncService');
 const { sendPushToSubscriptions } = require('./services/pushService');
+const ups = require('./services/upsService');
 
 const app = express();
 
@@ -187,7 +188,15 @@ const StoredShipmentSchema = new mongoose.Schema({
     // ---- APX / SmartCargo sync status ----
     apxSynced: { type: Boolean, default: false },
     apxSyncStatus: { type: String, default: 'not_configured' }, // not_configured | synced | failed | error
-    apxTrackingNumber: { type: String, default: null },
+    apxTrackingNumber: { type: String, default: null },   // real "Tracking No." held by APX (shown as the UPX ID)
+    apxCNumber: { type: String, default: null },          // real C/N from the APX portal (e.g. 1350328406)
+    upsTrackingNumber: { type: String, default: null },   // real UPS 1Z number (only from a PRODUCTION UPS booking)
+    upsShipmentId: { type: String, default: null },
+    upsLabel: { type: String, default: null, select: false },   // base64 GIF label, loaded only when asked for
+    upsBookingStatus: { type: String, default: null },    // booked | sandbox_ok | failed | not_enabled
+    upsBookingMessage: { type: String, default: null },
+    upsSandboxTrackingNumber: { type: String, default: null },   // UPS TEST number (never shown to customers)
+    upxNumber: { type: String, default: null },           // our own UPX number (8754 9xxxxx), used when no real APX number is linked
     apxSyncMessage: { type: String, default: '' },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now }
@@ -407,10 +416,25 @@ app.put('/api/auth/update-profile', authenticate, [
 });
 
 // ==================== FUNCTION TO GENERATE C/N NUMBER ====================
-function generateCustomerCNumber() {
-    const timestamp = Date.now().toString().slice(-8);
-    const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
-    return 'CN' + timestamp + random;
+// C/N format: 10 digits starting with 1350 (same look as the APX C/Ns, no "CN" prefix).
+// The digits after 1350 always start with 9 (1350 9xxxxx): APX's own C/Ns are currently around
+// 13503xxxxx, so our range stays clear of them and a number we hand out can't be a real APX C/N.
+const OWN_CN_REGEX = /^13509\d{5}$/;
+function isOwnCNumber(value) {
+    return OWN_CN_REGEX.test(String(value || '').trim());
+}
+function randomCustomerCNumber() {
+    return '13509' + Math.floor(Math.random() * 100000).toString().padStart(5, '0');
+}
+// Unique against our own database (the field has a unique index). Falls back to the last try.
+async function generateCustomerCNumber() {
+    let candidate = randomCustomerCNumber();
+    for (let i = 0; i < 15; i++) {
+        const taken = await StoredShipment.exists({ customerCNumber: candidate });
+        if (!taken) return candidate;
+        candidate = randomCustomerCNumber();
+    }
+    return candidate;
 }
 
 // ==================== FUNCTION TO GENERATE RAPIDEX-STYLE ID ====================
@@ -425,16 +449,42 @@ function generateRapidexId() {
     return 'RPX' + timestamp + random;
 }
 
-// The ROUTE3 ID is stored internally as RPX<digits> but is shown to customers (and
-// accepted in the search box) as UPX<digits> — same digits, different prefix.
-// Real RapidEx numbers (RPX...) are never touched: they are not stored in rapidexId.
-function toUpxId(id) {
-    const v = String(id || '').trim();
-    return /^RPX/i.test(v) ? 'UPX' + v.slice(3) : (v || null);
+// The UPX ID shown under the TRX number.
+//  1) If a REAL APX Tracking No. is linked (apxTrackingNumber) that one is shown.
+//  2) Otherwise our own UPX number is shown: 10 digits, 8754 9xxxxx. APX's own tracking numbers
+//     are currently around 87540xxxxx, so this range stays clear of them. It only exists in
+//     our system - APX does not know it.
+const OWN_UPX_REGEX = /^87549\d{5}$/;
+function isOwnUpxNumber(value) {
+    return OWN_UPX_REGEX.test(String(value || '').trim());
 }
-function fromUpxId(id) {
-    const v = String(id || '').trim();
-    return /^UPX/i.test(v) ? 'RPX' + v.slice(3) : v;
+function randomUpxNumber() {
+    return '87549' + Math.floor(Math.random() * 100000).toString().padStart(5, '0');
+}
+async function generateUpxNumber() {
+    let candidate = randomUpxNumber();
+    for (let i = 0; i < 15; i++) {
+        const taken = await StoredShipment.exists({ $or: [{ upxNumber: candidate }, { apxTrackingNumber: candidate }] });
+        if (!taken) return candidate;
+        candidate = randomUpxNumber();
+    }
+    return candidate;
+}
+// Gives a shipment its UPX number if it has neither a real APX number nor one of ours yet
+// (new shipments, and old ones the first time they are tracked). Never throws.
+async function ensureUpxNumber(shipment) {
+    try {
+        if (!shipment || shipment.upsTrackingNumber || shipment.apxTrackingNumber || shipment.upxNumber) return;
+        const n = await generateUpxNumber();
+        shipment.upxNumber = n;
+        await StoredShipment.updateOne({ _id: shipment._id, upxNumber: null }, { $set: { upxNumber: n } });
+    } catch (err) {
+        console.log('⚠️ Could not assign UPX number:', err.message);
+    }
+}
+function upxIdOf(shipment) {
+    const v = String((shipment && (shipment.upsTrackingNumber || shipment.apxTrackingNumber || shipment.upxNumber)) || '').trim();
+    return v || null;
 }
 
 // ==================== UPDATED CREATE SHIPMENT - WITH C/N NUMBER ====================
@@ -481,7 +531,10 @@ app.post('/api/auth/create-shipment', authenticate, [
             height,
             origin,
             destination,
-            apxTrackingNumber // optional: real number from APX's own system, if staff already created it there
+            apxTrackingNumber, // optional: real number from APX's own system, if staff already created it there
+            bookWithUps,         // optional: book this shipment with UPS (real 1Z number + label)
+            consigneePostalCode,
+            goodsValueUsd
         } = req.body;
 
         // Dimensions (cm) — optional, but if given they must be valid positive numbers
@@ -509,8 +562,8 @@ app.post('/api/auth/create-shipment', authenticate, [
         // Generate Tracking Number: TRX + timestamp + random
         const trackingNumber = 'TRX' + Date.now().toString().slice(-8) + Math.floor(Math.random() * 100).toString().padStart(2, '0');
         
-        // Generate Customer C/N Number: CN + timestamp + random
-        const customerCNumber = generateCustomerCNumber();
+        // Generate Customer C/N Number: 1350 9xxxxx
+        const customerCNumber = await generateCustomerCNumber();
 
         // Generate our own RapidEx-style ID: RPX + timestamp + random
         const rapidexId = generateRapidexId();
@@ -574,9 +627,13 @@ app.post('/api/auth/create-shipment', authenticate, [
                 try {
                     const apxData = await fetchFromSmartCargo(cleanApxNumber);
                     if (apxData && apxData.success) {
+                        // The staff may type either the APX C/N (1350...) or the Tracking No. (8754... / 1Z...).
+                        // APX answers with its own real Tracking No. for either one - keep that as the UPX ID.
+                        const realTrackingNo = String((apxData.data && apxData.data.trackingNo) || '').trim();
                         storedShipment.apxSynced = true;
                         storedShipment.apxSyncStatus = 'verified';
-                        storedShipment.apxTrackingNumber = cleanApxNumber;
+                        storedShipment.apxTrackingNumber = realTrackingNo || cleanApxNumber;
+                        storedShipment.apxCNumber = (realTrackingNo && realTrackingNo !== cleanApxNumber) ? cleanApxNumber : null;
                         storedShipment.apxSyncMessage = 'Verified live against APX/SmartCargo — this number returns real, authentic tracking data.';
                     } else {
                         storedShipment.apxSynced = false;
@@ -604,11 +661,61 @@ app.post('/api/auth/create-shipment', authenticate, [
             console.log('⚠️ APX sync step failed (shipment still saved locally):', syncErr.message);
         }
 
+        // ==================== UPS BOOKING (optional, real 1Z number) ====================
+        // Only when staff tick "Book with UPS". The 1Z number is shown ONLY if it came from a
+        // PRODUCTION booking at UPS. Sandbox numbers are test data and are never shown.
+        let upsBooking = null;
+        if (bookWithUps === true || String(bookWithUps).toLowerCase() === 'true') {
+            if (storedShipment.apxTrackingNumber) {
+                upsBooking = { status: 'skipped', message: 'Already linked with an APX number - UPS booking skipped' };
+            } else if (!ups.isShippingEnabled()) {
+                upsBooking = { status: 'not_enabled', message: 'UPS booking is not enabled on the server' };
+            } else {
+                const r = await ups.createShipment({
+                    consignee: {
+                        name: consigneeName,
+                        phone: consigneePhone,
+                        address: consigneeAddress,
+                        city: consigneeCity,
+                        postal: consigneePostalCode,
+                        country: destination
+                    },
+                    description,
+                    weightKg: weight,
+                    pieces: quantity,
+                    goodsValueUsd,
+                    reference: trackingNumber,
+                    lengthCm: dimsOk ? dimL : undefined,
+                    widthCm: dimsOk ? dimW : undefined,
+                    heightCm: dimsOk ? dimH : undefined
+                });
+                if (r.ok && ups.isProduction()) {
+                    storedShipment.upsTrackingNumber = r.trackingNumber;
+                    storedShipment.upsShipmentId = r.shipmentId;
+                    storedShipment.upsLabel = r.labelBase64 || null;
+                    storedShipment.upsBookingStatus = 'booked';
+                    upsBooking = { status: 'booked', message: 'Booked with UPS', trackingNumber: r.trackingNumber };
+                } else if (r.ok) {
+                    storedShipment.upsSandboxTrackingNumber = r.trackingNumber;
+                    storedShipment.upsBookingStatus = 'sandbox_ok';
+                    upsBooking = { status: 'sandbox_ok', message: 'UPS TEST booking worked (test number, not shown to customers)' };
+                } else {
+                    storedShipment.upsBookingStatus = 'failed';
+                    storedShipment.upsBookingMessage = String(r.error || '').slice(0, 300);
+                    upsBooking = { status: 'failed', message: r.error };
+                }
+                try { await storedShipment.save(); } catch (e) { console.log('⚠️ Could not save UPS booking result:', e.message); }
+            }
+        }
+
+        await ensureUpxNumber(storedShipment);
+
         res.json({
             success: true,
+            upsBooking,
             trackingNumber,
             customerCNumber,
-            rapidexId: toUpxId(rapidexId),
+            rapidexId: upxIdOf(storedShipment),
             apxSynced: storedShipment.apxSynced,
             apxSyncStatus: storedShipment.apxSyncStatus,
             apxSyncMessage: storedShipment.apxSyncMessage,
@@ -650,7 +757,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
     // ============================================================
     // Case-insensitive: "trx12345678" typed in lowercase must still find the shipment.
     const lookupKey = cleanNumber.toUpperCase();
-    if (/^(TRX|CN|RPX|UPX)/.test(lookupKey)) {
+    if (/^(TRX|CN|RPX)/.test(lookupKey) || isOwnCNumber(lookupKey) || isOwnUpxNumber(lookupKey)) {
         console.log(`🔍 Checking user-created shipment: ${cleanNumber}`);
         try {
             // Search by trackingNumber, customerCNumber, OR our own rapidexId
@@ -658,7 +765,8 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 $or: [
                     { trackingNumber: lookupKey },
                     { customerCNumber: lookupKey },
-                    { rapidexId: fromUpxId(lookupKey) }
+                    { rapidexId: lookupKey },
+                    { upxNumber: lookupKey }
                 ]
             }).lean();
             
@@ -668,6 +776,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 
                 // Ask the partner systems (APX / RapidEx) for the REAL events of this
                 // shipment, then merge them with our own "Shipment Created" row.
+                await ensureUpxNumber(storedShipment);
                 const liveData = await lookupLiveCarrierData(storedShipment);
                 console.log(liveData
                     ? `📡 Live data found for ${storedShipment.trackingNumber}: ${liveData.events.length} events`
@@ -683,8 +792,8 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                     ? `${storedShipment.consigneeCity}, Pakistan` : (storedShipment.destination || 'International');
 
                 // Determine which number was used for tracking
-                const isCN = lookupKey.startsWith('CN');
-                const isRapidex = lookupKey.startsWith('RPX') || lookupKey.startsWith('UPX');
+                const isCN = lookupKey.startsWith('CN') || isOwnCNumber(lookupKey);
+                const isRapidex = lookupKey.startsWith('RPX');
                 // Whatever number was searched (TRX / C/N / RPX), the result only ever
                 // shows the TRX tracking number. C/N and RPX stay generated + searchable
                 // in the background but are never sent back to the tracking page.
@@ -693,7 +802,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 const response = {
                     trackingNumber: storedShipment.trackingNumber,
                     displayNumber: displayNumber,
-                    rapidexId: toUpxId(storedShipment.rapidexId),   // ROUTE3 ID shown as UPX... on the tracking page
+                    rapidexId: upxIdOf(storedShipment),   // shown under the TRX number as the UPX ID (real APX Tracking No.)
                     latestStatus: (liveData && lastEvent ? lastEvent.status : null) || storedShipment.status || 'Created',
                     latestLocation: (liveData && lastEvent ? lastEvent.location : null)
                         || (domestic && cityOk(storedShipment.consigneeCity) ? storedShipment.consigneeCity : storedShipment.destination) || 'Processing',
@@ -769,6 +878,51 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
         } catch (error) {
             console.error('Error checking user shipment:', error);
         }
+    }
+
+    // ============================================================
+    // STEP 1B: Real UPS number (1Z...) that is not one of our own shipments
+    // ============================================================
+    if (ups.isUpsNumber(cleanNumber) && ups.isConfigured()) {
+        const u = await ups.trackUPS(cleanNumber);
+        if (u && u.events.length > 0) {
+            const upsNo = cleanNumber.toUpperCase();
+            const latest = u.events[u.events.length - 1];
+            console.log(`✅ Returning REAL UPS data for: ${upsNo} (${u.events.length} events)`);
+            return res.json({
+                trackingNumber: upsNo,
+                customerCNumber: null,
+                displayNumber: upsNo,
+                searchedWith: 'ROUTE3 Tracking',
+                latestStatus: latest.status,
+                latestLocation: latest.location,
+                lastUpdate: `${latest.date} ${latest.time}`,
+                origin: 'N/A',
+                destination: 'N/A',
+                originCode: 'N/A',
+                destinationCode: 'N/A',
+                timeline: u.events,
+                shipmentDetails: {
+                    service: u.details.service || 'Standard',
+                    weight: u.details.weight || 'N/A',
+                    weightUnit: u.details.weightUnit || 'kg',
+                    pieces: '1',
+                    date: u.events[0].date || '',
+                    mode: 'Air',
+                    product: 'N/A',
+                    referenceNo: 'N/A'
+                },
+                deliveryDate: u.details.deliveryDate || 'N/A',
+                pieces: '1',
+                totalWeight: u.details.weight || 'N/A',
+                source: 'ROUTE3 - Live Data',
+                isVerified: true,
+                isRealData: true,
+                isGlobal: true,
+                isUserCreated: false
+            });
+        }
+        console.log(`⚠️ UPS returned no data for: ${cleanNumber}`);
     }
 
     // ============================================================
@@ -966,6 +1120,24 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
 });
 
 // ==================== GET SHIPMENT DETAILS BY TRACKING NUMBER ====================
+// UPS label (GIF) for a shipment that was booked with UPS. Owner only.
+app.get('/api/shipment/:trackingNumber/ups-label', authenticate, async (req, res) => {
+    try {
+        const shipment = await StoredShipment.findOne({
+            $or: [{ trackingNumber: req.params.trackingNumber }, { customerCNumber: req.params.trackingNumber }],
+            userId: req.userId
+        }).select('+upsLabel');
+        if (!shipment || !shipment.upsLabel) {
+            return res.status(404).json({ success: false, error: 'No UPS label for this shipment' });
+        }
+        res.set('Content-Type', 'image/gif');
+        res.set('Cache-Control', 'private, no-store');
+        return res.send(Buffer.from(shipment.upsLabel, 'base64'));
+    } catch (error) {
+        return res.status(500).json({ success: false, error: 'Could not load the UPS label' });
+    }
+});
+
 app.get('/api/shipment/:trackingNumber', authenticate, async (req, res) => {
     try {
         const { trackingNumber } = req.params;
@@ -1052,7 +1224,7 @@ app.get('/api/auth/user-shipments', authenticate, async (req, res) => {
         const formattedShipments = shipments.map(s => ({
             trackingNumber: s.trackingNumber,
             customerCNumber: s.customerCNumber,
-            rapidexId: toUpxId(s.rapidexId),
+            rapidexId: s.rapidexId || upxIdOf(s),   // My Shipments table: show our generated RPX ID
             shipperName: s.shipperName,
             consigneeName: s.consigneeName,
             description: s.description,
@@ -1567,7 +1739,7 @@ async function lookupLiveCarrierData(stored) {
 
     const tasks = [];
     const plainNumber = plainNumberOf(stored.trackingNumber);
-    const apxNumbers = [...new Set([stored.trackingNumber, plainNumber, stored.apxTrackingNumber].filter(Boolean))];
+    const apxNumbers = [...new Set([stored.trackingNumber, plainNumber, stored.apxTrackingNumber, stored.apxCNumber].filter(Boolean))];
     apxNumbers.forEach(num => {
         tasks.push(
             withTimeout(fetchFromSmartCargo(num), LIVE_LOOKUP_TIMEOUT_MS).then(result => {
@@ -1601,6 +1773,14 @@ async function lookupLiveCarrierData(stored) {
                 details: { expectedDeliveryDate: r.milestones && r.milestones.handed_over, weight: r.weight, pieces: r.quantity }
             };
         }).catch(err => { console.log(`ℹ️ Live RapidEx lookup for ${num}: ${err.message}`); return null; })
+    ));
+
+    // UPS (real 1Z numbers only; does nothing until UPS_CLIENT_ID / UPS_CLIENT_SECRET are set)
+    [...new Set([stored.upsTrackingNumber, stored.apxTrackingNumber, stored.trackingNumber, plainNumber].filter(n => ups.isUpsNumber(n)))].forEach(num => tasks.push(
+        withTimeout(ups.trackUPS(num), LIVE_LOOKUP_TIMEOUT_MS).then(r => {
+            if (!r || !r.events || r.events.length === 0) return null;
+            return { carrier: 'UPS', events: r.events, details: { weight: r.details.weight, deliveryDate: r.details.deliveryDate } };
+        }).catch(err => { console.log(`ℹ️ Live UPS lookup for ${num}: ${err.message}`); return null; })
     ));
 
     const found = (await Promise.all(tasks)).filter(Boolean);
