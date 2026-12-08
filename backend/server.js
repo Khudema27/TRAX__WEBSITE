@@ -464,7 +464,8 @@ function randomUpxNumber() {
 async function generateUpxNumber() {
     let candidate = randomUpxNumber();
     for (let i = 0; i < 15; i++) {
-        const taken = await StoredShipment.exists({ $or: [{ upxNumber: candidate }, { apxTrackingNumber: candidate }] });
+        const taken = (await StoredShipment.exists({ $or: [{ upxNumber: candidate }, { apxTrackingNumber: candidate }] }))
+            || (await ExternalUpx.exists({ upxNumber: candidate }));
         if (!taken) return candidate;
         candidate = randomUpxNumber();
     }
@@ -485,6 +486,53 @@ async function ensureUpxNumber(shipment) {
 function upxIdOf(shipment) {
     const v = String((shipment && (shipment.upsTrackingNumber || shipment.apxTrackingNumber || shipment.upxNumber)) || '').trim();
     return v || null;
+}
+
+// ==================== UPX ID FOR TRACKING NUMBERS THAT ARE NOT OURS ====================
+// When someone tracks a number that was created on another website (RapidEx, APX, UPS ...),
+// it still gets its own UPX ID (8754 9xxxxx). It is saved once, so the same number always
+// shows the same UPX ID, and tracking that UPX ID later finds the original number again.
+const ExternalUpxSchema = new mongoose.Schema({
+    trackingNumber: { type: String, required: true, unique: true, uppercase: true, trim: true },
+    upxNumber: { type: String, required: true, unique: true },
+    createdAt: { type: Date, default: Date.now }
+});
+const ExternalUpx = mongoose.model('ExternalUpx', ExternalUpxSchema);
+
+async function withExternalUpx(response, key) {
+    const upx = await externalUpxFor(key);
+    if (upx) response.rapidexId = upx;
+    return response;
+}
+
+async function externalUpxFor(trackingNumber) {
+    const key = String(trackingNumber || '').trim().toUpperCase();
+    if (!key) return null;
+    try {
+        const existing = await ExternalUpx.findOne({ trackingNumber: key }).lean();
+        if (existing) return existing.upxNumber;
+        for (let i = 0; i < 15; i++) {
+            const candidate = randomUpxNumber();
+            const taken = (await StoredShipment.exists({ $or: [{ upxNumber: candidate }, { apxTrackingNumber: candidate }] }))
+                || (await ExternalUpx.exists({ upxNumber: candidate }));
+            if (taken) continue;
+            try {
+                const doc = await ExternalUpx.create({ trackingNumber: key, upxNumber: candidate });
+                return doc.upxNumber;
+            } catch (err) {
+                if (err && err.code === 11000) {
+                    // Someone saved this tracking number a moment ago - use theirs.
+                    const again = await ExternalUpx.findOne({ trackingNumber: key }).lean();
+                    if (again) return again.upxNumber;
+                    continue;
+                }
+                throw err;
+            }
+        }
+    } catch (err) {
+        console.log('⚠️ Could not assign UPX number to external tracking:', err.message);
+    }
+    return null;
 }
 
 // ==================== UPDATED CREATE SHIPMENT - WITH C/N NUMBER ====================
@@ -736,7 +784,15 @@ app.post('/api/auth/create-shipment', authenticate, [
 });
 
 // ==================== GET SHIPMENT BY TRACKING NUMBER OR C/N NUMBER ====================
-app.get('/api/track/:trackingNumber', async (req, res) => {
+const rapidExResultCache = new Map();
+const RAPIDEX_FRESH_MS = 2 * 60 * 1000;
+const RAPIDEX_STALE_MS = 24 * 60 * 60 * 1000;
+setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of rapidExResultCache) if (now - v.at > RAPIDEX_STALE_MS) rapidExResultCache.delete(k);
+}, 30 * 60 * 1000).unref();
+
+const trackHandler = async (req, res) => {
     const { trackingNumber } = req.params;
     const cleanNumber = trackingNumber.trim();
     console.log(`\n🔍 ===== TRACKING REQUEST: ${cleanNumber} =====`);
@@ -880,6 +936,24 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
         }
     }
 
+    // A UPX ID we handed out for a number from another website: track that number instead.
+    if (isOwnUpxNumber(lookupKey) && !req.upxAliasResolved) {
+        try {
+            const alias = await ExternalUpx.findOne({ upxNumber: lookupKey }).lean();
+            if (alias) {
+                req.upxAliasResolved = true;
+                req.params.trackingNumber = alias.trackingNumber;
+                return trackHandler(req, res);
+            }
+        } catch (error) {
+            console.error('UPX alias lookup error:', error.message);
+        }
+    }
+
+    // Everything below comes from other websites/carriers: add our own UPX ID to the result.
+    const upxKey = (/^TRX/.test(lookupKey) && plainNumberOf(lookupKey)) || lookupKey;
+    const sendExternal = async (body) => res.json(await withExternalUpx(body, upxKey));
+
     // ============================================================
     // STEP 1B: Real UPS number (1Z...) that is not one of our own shipments
     // ============================================================
@@ -889,7 +963,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
             const upsNo = cleanNumber.toUpperCase();
             const latest = u.events[u.events.length - 1];
             console.log(`✅ Returning REAL UPS data for: ${upsNo} (${u.events.length} events)`);
-            return res.json({
+            return sendExternal({
                 trackingNumber: upsNo,
                 customerCNumber: null,
                 displayNumber: upsNo,
@@ -931,7 +1005,29 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
     if (/^rpx/i.test(cleanNumber)) {
         try {
             console.log(`📡 Attempting RapidEx tracker for: ${cleanNumber}`);
-            const r = await fetchFromRapidEx(cleanNumber);
+            // Same number looked up again within a couple of minutes: reuse the answer instead of
+            // asking RapidEx again. If RapidEx has a hiccup, the last good answer (up to 24h old)
+            // is shown instead of "not found".
+            const cacheKey = cleanNumber.toUpperCase();
+            const cached = rapidExResultCache.get(cacheKey);
+            let r = null;
+            if (cached && Date.now() - cached.at < RAPIDEX_FRESH_MS) {
+                r = cached.data;
+            } else {
+                try {
+                    r = await fetchFromRapidEx(cleanNumber);
+                    if (r && r.success && r.history && r.history.length > 0) {
+                        rapidExResultCache.set(cacheKey, { at: Date.now(), data: r });
+                    }
+                } catch (fetchErr) {
+                    console.log(`❌ RapidEx lookup failed for ${cleanNumber}: ${fetchErr.message}`);
+                    r = null;
+                }
+                if ((!r || !r.history || r.history.length === 0) && cached && Date.now() - cached.at < RAPIDEX_STALE_MS) {
+                    console.log(`♻️ Using the last good RapidEx answer for ${cleanNumber}`);
+                    r = cached.data;
+                }
+            }
 
             if (r && r.success && r.history && r.history.length > 0) {
                 // RapidEx's page lists newest-first; flip to chronological
@@ -984,7 +1080,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
 
                 console.log(`✅ Returning REAL RapidEx data for: ${cleanNumber}`);
                 console.log(`📦 ${response.timeline.length} events found`);
-                return res.json(response);
+                return sendExternal(response);
             }
             console.log(`⚠️ RapidEx returned no data for: ${cleanNumber}`);
         } catch (error) {
@@ -1072,7 +1168,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
                 console.log(`✅ Returning REAL SmartCargo data for: ${cleanNumber}`);
                 console.log(`📍 Origin: ${response.origin} → Destination: ${response.destination}`);
                 console.log(`📦 ${response.timeline.length} events found`);
-                return res.json(response);
+                return sendExternal(response);
             }
         }
         console.log(`⚠️ SmartCargo returned no data for: ${cleanNumber}`);
@@ -1089,7 +1185,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
         // TRX id whose plain number is one of our pre-loaded real shipments
         const plain = plainNumberOf(cleanNumber);
         console.log(`✅ Found REAL data in database for: ${plain} (searched as ${cleanNumber})`);
-        return res.json({
+        return sendExternal({
             ...REAL_DATA_DATABASE[plain],
             trackingNumber: cleanNumber,
             displayNumber: cleanNumber,
@@ -1105,7 +1201,7 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
         data.customerCNumber = null;
         data.displayNumber = cleanNumber;
         data.searchedWith = 'Pre-loaded Database';
-        return res.json(data);
+        return sendExternal({ ...data });
     }
 
     // ============================================================
@@ -1117,7 +1213,8 @@ app.get('/api/track/:trackingNumber', async (req, res) => {
         error: 'Tracking number not found',
         message: 'We could not find real tracking data for this number. Please double-check the tracking ID and try again.'
     });
-});
+};
+app.get('/api/track/:trackingNumber', trackHandler);
 
 // ==================== GET SHIPMENT DETAILS BY TRACKING NUMBER ====================
 // UPS label (GIF) for a shipment that was booked with UPS. Owner only.
