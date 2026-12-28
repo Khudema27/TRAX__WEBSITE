@@ -999,6 +999,12 @@ const trackHandler = async (req, res) => {
         console.log(`⚠️ UPS returned no data for: ${cleanNumber}`);
     }
 
+    // Partner portals on custservices.com (e.g. Silk Express): ask them right away, in parallel,
+    // so the answer is ready by the time we need it below. (RPX numbers belong to RapidEx only.)
+    const custPromise = /^rpx/i.test(cleanNumber)
+        ? null
+        : lookupCustServices(cleanNumber).catch((err) => { console.log(`❌ custservices lookup error: ${err.message}`); return null; });
+
     // ============================================================
     // STEP 2: RapidEx (RPX-prefixed numbers only — separate carrier)
     // ============================================================
@@ -1176,6 +1182,17 @@ const trackHandler = async (req, res) => {
     } catch (error) {
         console.log(`❌ SmartCargo API error: ${error.message}`);
     }
+    }
+
+    // ============================================================
+    // STEP 2C: custservices.com portals (Silk Express ...)
+    // ============================================================
+    if (custPromise) {
+        const custResponse = await custPromise;
+        if (custResponse) {
+            console.log(`✅ REAL DATA from custservices for: ${cleanNumber} (${custResponse.timeline.length} events)`);
+            return sendExternal(custResponse);
+        }
     }
 
     // ============================================================
@@ -1750,11 +1767,12 @@ function getSmartCargoToken() {
 // untouched so the scrapers keep working.
 // If the brand is followed by "logistics" and/or "facility" (any case, any
 // order), the whole phrase becomes just "ROUTE3 Logistics".
-const BRAND_SCRUB_REGEX = /(?:apx|skynet|smart[\s-]?cargo|rapid[\s-]?ex(?:press)?|route[\s-]?3)(?![\w-]*\.[a-z])((?:\s+(?:logistics|facility)\b)+)?/gi;
+const BRAND_SCRUB_REGEX = /(?:apx|skynet|smart[\s-]?cargo|silk[\s-]?express(?:\s*(?:&amp;|&)\s*logistics(?:\s*\(pvt\)\s*ltd\.?)?)?|rapid[\s-]?ex(?:press)?|route[\s-]?3)(?![\w-]*\.[a-z])((?:\s+(?:logistics|facility)\b)+)?/gi;
 
 function rebrandText(text) {
     if (!text) return text;
     return String(text)
+        .replace(/\b(?:airline|air[\s-]?line|shipping[\s-]?line)\s+hub\b/gi, 'ROUTE3 Logistics')
         .replace(/\b([Pp])rocc+ess/g, '$1rocess')                       // source typo: "Proccessing" -> "Processing"
         .replace(BRAND_SCRUB_REGEX, (m, suffix) => suffix ? 'ROUTE3 Logistics' : 'ROUTE3')
         .replace(/\b(at|by) the (ROUTE3 Logistics)\b/gi, '$1 $2');      // "Processing at the ROUTE3 Logistics" -> "Processing at ROUTE3 Logistics"
@@ -2011,6 +2029,202 @@ async function fetchFromSmartCargo(trackingNumber) {
     } catch (error) {
         throw error;
     }
+}
+
+// ==================== CUSTSERVICES PORTALS (Silk Express etc.) ====================
+// Courier companies whose public tracking page runs on custservices.com. The page posts the
+// C/N number to /<COMPANY_CODE>/cntracking_client and gets JSON back - we do the same here.
+// To add another company that uses the same portal, add one line to this list.
+const CUSTSERVICES_HOST = 'custservices.com';
+const CUSTSERVICES_COMPANIES = [
+    { code: 'SILKEXPKHI', name: 'Silk Express', country: 'Pakistan' }
+];
+const CUSTSERVICES_TIMEOUT_MS = 12000;
+const CUSTSERVICES_HIT_TTL_MS = 2 * 60 * 1000;   // repeat lookups within 2 minutes are instant
+const CUSTSERVICES_MISS_TTL_MS = 30 * 1000;      // "not found" is remembered for 30 seconds
+const custServicesCache = new Map();
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, val] of custServicesCache) if (now >= val.expiresAt) custServicesCache.delete(key);
+}, 10 * 60 * 1000).unref();
+
+function fetchFromCustServices(company, number) {
+    return new Promise((resolve, reject) => {
+        const postData = querystring.stringify({ CnNo: number });
+        const req = https.request({
+            hostname: CUSTSERVICES_HOST,
+            path: `/${company.code}/cntracking_client`,
+            method: 'POST',
+            timeout: CUSTSERVICES_TIMEOUT_MS,
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                'X-Requested-With': 'XMLHttpRequest',
+                'Referer': `https://${CUSTSERVICES_HOST}/${company.code}/cntracking_client?trackingNo=${encodeURIComponent(number)}`,
+                'Accept': '*/*',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+                'Content-Length': Buffer.byteLength(postData)
+            }
+        }, (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => {
+                body += chunk;
+                if (body.length > 1000000) req.destroy(new Error('Response too large'));
+            });
+            res.on('end', () => {
+                if (res.statusCode >= 300) return reject(new Error(`HTTP ${res.statusCode}`));
+                try {
+                    let json = JSON.parse(body.replace(/^\uFEFF/, ''));
+                    if (typeof json === 'string') json = JSON.parse(json);   // some portals double-encode
+                    resolve(json);
+                } catch (e) {
+                    reject(new Error('Failed to parse custservices response'));
+                }
+            });
+        });
+        req.on('error', reject);
+        req.on('timeout', () => req.destroy(new Error('Timeout')));
+        req.write(postData);
+        req.end();
+    });
+}
+
+// "2026-12-26", "2026-12-26T10:30:00" or "26-12-2026" -> "2026-12-26"
+function custServicesDate(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return s;
+}
+
+// Turns the portal's answer into the same response shape the APX / RapidEx branches return.
+// Returns null when there is nothing to show.
+function buildCustServicesResponse(company, searched, result) {
+    if (!result || !result.success || !result.data || typeof result.data !== 'object') return null;
+    const d = result.data;
+    const clean = (v) => String(v === null || v === undefined ? '' : v).trim();
+
+    const originCity = clean(d.origin);
+    const origin = originCity ? (originCity.includes(',') ? originCity : `${originCity}, ${company.country}`) : company.country;
+    const originShort = originCity || company.country;
+    const destCountry = clean(d.consgineeCountry);
+    const destCity = clean(d.consgineeCity);
+    const destination = destCity && destCountry ? `${destCity}, ${destCountry}` : (destCountry || destCity || 'International');
+    const ct = clean(d.ct);
+
+    const events = [];
+    const add = (status, rawDate, rawTime, location) => {
+        const date = custServicesDate(rawDate);
+        if (!date) return;
+        let time = clean(rawTime);
+        if (!time) {
+            const t = clean(rawDate).match(/[T\s](\d{1,2}:\d{2}(?::\d{2})?)/);
+            time = t ? t[1] : '';
+        }
+        events.push({
+            date,
+            time,                                   // '' when the portal gives no clock time (then none is shown)
+            location: rebrandText(clean(location)) || 'Processing',
+            status: rebrandText(status)
+        });
+    };
+
+    // Same milestones the portal's own page shows, worded so they read well on our site.
+    add('Shipment booked', d.cnDate, '', originShort);
+    add('Shipment collected by ROUTE3 Logistics', d.goodsRcvdDate, d.goodsRcvdTime, originShort);
+    add('Shipment processing completed', d.ccClearedDt, d.ccClearedTime, clean(d.cCatLocalHub) || originShort);
+    add('Shipment dispatched', d.departureDate, d.departureTime, originShort);
+    add('Arrived at ROUTE3 Logistics', d.arrivedAtAirLineHubDt, d.arrivedAtAirLineHubTime, 'ROUTE3 Logistics');
+    add('Departed from ROUTE3 Logistics', d.departedFromAirLineHubDt, d.departedFromAirLineHubTime, 'ROUTE3 Logistics');
+    add('Arrived at destination warehouse', d.arrivalAtDestDt, d.arrivalAtDestTime, clean(d.arrivalAtForeignHub) || destCountry);
+    add('Handed over to courier partner', d.handOverDate, '', destCountry);
+    add('Delivered', d.deliveredDate, '', destCountry);
+    if (Array.isArray(d.trackingStatus)) {
+        d.trackingStatus.forEach((e) => add(clean(e.status) || 'In Transit', e.statusDate, e.statusTime, e.location));
+    }
+    // Portal says "delivered" but gave no delivery date: show it with the date of the last update.
+    if (clean(d.delivered).toUpperCase() === 'Y' && !events.some((e) => /^delivered$/i.test(e.status)) && events.length) {
+        const last = events[events.length - 1];
+        events.push({ date: last.date, time: last.time, location: destCountry || last.location, status: 'Delivered' });
+    }
+    if (events.length === 0) return null;
+
+    const seen = new Set();
+    const timeline = events
+        .filter((e) => { const k = `${e.date}|${e.time}|${e.status}`; if (seen.has(k)) return false; seen.add(k); return true; })
+        .map((e) => {
+            // Events without a clock time sort sensibly inside their day: booked first, delivered last.
+            const fallback = /^delivered$/i.test(e.status) ? '23:59:59' : (/^handed over/i.test(e.status) ? '23:00:00' : '00:00:00');
+            let t = /^\d{1,2}:\d{2}(:\d{2})?$/.test(e.time) ? e.time : fallback;
+            if (t.length <= 5) t += ':00';
+            if (t.indexOf(':') === 1) t = '0' + t;
+            return { ...e, rawTimeForSort: `${e.date}T${t}` };
+        })
+        .sort((a, b) => (a.rawTimeForSort < b.rawTimeForSort ? -1 : a.rawTimeForSort > b.rawTimeForSort ? 1 : 0));
+    const latest = timeline[timeline.length - 1];
+    const cnNo = clean(d.cnNo) || searched;
+    const partnerNo = clean(d.trackingNo);
+
+    return {
+        trackingNumber: cnNo,                       // what "Refresh" searches with
+        customerCNumber: clean(d.customerCnNo) || null,
+        displayNumber: partnerNo || cnNo,           // same idea as APX: show the carrier's own number when there is one
+        searchedWith: 'ROUTE3 Tracking',
+        latestStatus: latest.status,
+        latestLocation: latest.location,
+        lastUpdate: `${latest.date} ${latest.time}`,
+        origin,
+        destination,
+        originCode: originShort,
+        destinationCode: destCity || destCountry || 'N/A',
+        timeline,
+        shipmentDetails: {
+            service: 'Standard',
+            weight: clean(d.weight) || 'N/A',
+            weightUnit: 'kg',
+            pieces: clean(d.pkgs) || '1',
+            date: custServicesDate(d.cnDate),
+            mode: ct === 'CNS' ? 'Sea' : 'Air',
+            product: 'N/A',
+            referenceNo: clean(d.customerCnNo) || 'N/A'
+        },
+        shipper: { name: 'N/A', city: originCity || 'N/A', country: company.country, address: 'N/A', phone: 'N/A' },
+        consignee: { name: clean(d.consgineeName) || 'N/A', city: destCity || 'N/A', country: destCountry || 'N/A', zip: 'N/A', address: 'N/A', phone: 'N/A' },
+        bookingDate: custServicesDate(d.cnDate),
+        deliveryDate: 'N/A',
+        pieces: clean(d.pkgs) || '1',
+        totalWeight: clean(d.weight) || 'N/A',
+        source: 'ROUTE3 - Live Data',
+        isVerified: true,
+        isRealData: true,
+        isGlobal: true,
+        isUserCreated: false
+    };
+}
+
+// Asks every listed company at the same time; the first one that knows the number wins.
+async function lookupCustServices(cleanNumber) {
+    const numbers = [...new Set([cleanNumber, plainNumberOf(cleanNumber)].filter((n) => n && /^[A-Za-z0-9-]{6,25}$/.test(n)))];
+    for (const number of numbers) {
+        const cacheKey = number.toUpperCase();
+        const hit = custServicesCache.get(cacheKey);
+        if (hit && Date.now() < hit.expiresAt) {
+            if (hit.data) return hit.data;
+            continue;
+        }
+        const answers = await Promise.all(CUSTSERVICES_COMPANIES.map((company) =>
+            fetchFromCustServices(company, number)
+                .then((json) => buildCustServicesResponse(company, number, json))
+                .catch((err) => { console.log(`ℹ️ ${company.name} (custservices) lookup for ${number}: ${err.message}`); return null; })
+        ));
+        const found = answers.find(Boolean) || null;
+        custServicesCache.set(cacheKey, { data: found, expiresAt: Date.now() + (found ? CUSTSERVICES_HIT_TTL_MS : CUSTSERVICES_MISS_TTL_MS) });
+        if (found) return found;
+    }
+    return null;
 }
 
 // ==================== RAPIDEX TRACKER ====================
